@@ -12,7 +12,7 @@ interface TokenPayload {
 
 export function getAppPassword(env: NodeJS.ProcessEnv = process.env): string {
   const pw = env.APP_PASSWORD
-  if (!pw) throw notConfigured('APP_PASSWORD is not set on the server')
+  if (!pw) throw notConfigured('El servidor no tiene configurada APP_PASSWORD')
   return pw
 }
 
@@ -66,5 +66,5 @@ export function bearerToken(req: Request): string | null {
 export function requireAuth(req: Request, env: NodeJS.ProcessEnv = process.env): void {
   const password = getAppPassword(env)
   const token = bearerToken(req)
-  if (!token || !verifyToken(token, password)) throw unauthorized('Missing or expired token')
+  if (!token || !verifyToken(token, password)) throw unauthorized('Falta el token o ha caducado')
 }

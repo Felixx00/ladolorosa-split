@@ -40,32 +40,32 @@ export function BottomSheet({ open, title, subtitle, onClose, children }: Props)
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center">
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 animate-fade-in bg-ink/45" onClick={onClose} aria-hidden="true" />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex max-h-[85vh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-xl outline-none"
+        className="relative flex max-h-[85dvh] w-full max-w-md animate-sheet-up flex-col rounded-t-[1.75rem] bg-paper shadow-sheet outline-none"
       >
-        <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-slate-300" aria-hidden="true" />
-        <div className="flex items-start justify-between gap-3 px-5 pt-3 pb-2">
+        <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-line-strong" aria-hidden="true" />
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 pt-3 pb-3">
           <div className="min-w-0">
-            <h2 id={titleId} className="truncate text-lg font-semibold">
+            <h2 id={titleId} className="font-display text-xl leading-snug font-semibold tracking-tight">
               {title}
             </h2>
-            {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
+            {subtitle && <p className="money mt-0.5 text-sm text-ink-muted">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 min-h-11 shrink-0 rounded-xl px-3 font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-600"
+            className="press -mr-2 min-h-11 shrink-0 rounded-control bg-primary-tint px-4 font-semibold text-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            Done
+            Listo
           </button>
         </div>
-        <div className="overflow-y-auto px-5 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{children}</div>
+        <div className="overscroll-contain overflow-y-auto px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>
     </div>
   )

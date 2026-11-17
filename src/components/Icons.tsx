@@ -98,3 +98,51 @@ export const AlertIcon = (p: IconProps) => (
     <path d="M12 3l10 18H2L12 3zM12 10v4M12 17.5v.5" />
   </Svg>
 )
+
+export const ChevronRightIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 6l6 6-6 6" />
+  </Svg>
+)
+
+export const ReceiptIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21V3z" />
+    <path d="M9.5 8h5M9.5 12h5M9.5 16h3" />
+  </Svg>
+)
+
+export const KeyboardIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2.5" y="6" width="19" height="12" rx="2" />
+    <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8" />
+  </Svg>
+)
+
+/**
+ * Brand mark: a receipt with a torn edge and three friends' dots gathered around it.
+ * Purely decorative.
+ */
+export function TableMark({ className = 'h-24 w-24' }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 120 120" fill="none" aria-hidden="true" focusable="false">
+      <circle cx="60" cy="62" r="50" fill="var(--color-sunken)" />
+      <g transform="rotate(-6 60 60)">
+        <path
+          d="M37 22h46v70l-5.75-3.6-5.75 3.6-5.75-3.6L60 92l-5.75-3.6-5.75 3.6-5.75-3.6L37 92V22z"
+          fill="var(--color-paper)"
+          stroke="var(--color-ink)"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <path d="M46 36h28M46 46h18" stroke="var(--color-ink)" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M46 58h28" stroke="var(--color-line-strong)" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="0.1 6" />
+        <path d="M46 70h12M66 70h8" stroke="var(--color-primary)" strokeWidth="3" strokeLinecap="round" />
+      </g>
+      <circle cx="22" cy="42" r="9" fill="#9b3d5c" stroke="var(--color-page)" strokeWidth="3" />
+      <circle cx="98" cy="36" r="8" fill="#22766e" stroke="var(--color-page)" strokeWidth="3" />
+      <circle cx="96" cy="88" r="10" fill="var(--color-primary)" stroke="var(--color-page)" strokeWidth="3" />
+      <circle cx="26" cy="90" r="7" fill="var(--color-due)" stroke="var(--color-page)" strokeWidth="3" />
+    </svg>
+  )
+}

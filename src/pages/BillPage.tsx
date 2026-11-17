@@ -7,6 +7,7 @@ import type { ClaimActions } from '../bill/ClaimsTab'
 import { ClaimsTab } from '../bill/ClaimsTab'
 import { NamePicker } from '../bill/NamePicker'
 import { SummaryTab } from '../bill/SummaryTab'
+import { Avatar } from '../components/Avatar'
 import { ArrowLeftIcon, PencilIcon, ShareIcon } from '../components/Icons'
 import { btnGhost, btnPrimary, LoadingScreen, MessageScreen } from '../components/ui'
 import { useBill } from '../hooks/useBill'
@@ -25,18 +26,18 @@ function BillLoader({ id }: { id: string }) {
   const { state, loadError, reconnecting, refresh, apply } = useBill(id)
 
   if (loadError === 'not_found') {
-    return <MessageScreen title="Bill not found" text="The link may be wrong, or the bill was deleted." />
+    return <MessageScreen title="No encontramos la cuenta" text="Puede que el enlace esté mal o que la cuenta se haya borrado." />
   }
   if (loadError === 'error') {
     return (
-      <MessageScreen title="Couldn’t load the bill" text="Check your connection and try again.">
+      <MessageScreen title="No se pudo cargar la cuenta" text="Revisa tu conexión y vuelve a intentarlo.">
         <button type="button" className={btnPrimary} onClick={refresh}>
-          Try again
+          Reintentar
         </button>
       </MessageScreen>
     )
   }
-  if (!state) return <LoadingScreen label="Loading bill…" />
+  if (!state) return <LoadingScreen label="Cargando la cuenta…" />
 
   return <BillView state={state} reconnecting={reconnecting} refresh={refresh} apply={apply} />
 }
@@ -86,8 +87,8 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
         .then(apply, (err: unknown) => {
           showToast(
             err instanceof ApiRequestError && err.code === 'network'
-              ? 'You seem to be offline. Try again.'
-              : 'Couldn’t save that. Try again.',
+              ? 'Parece que no tienes conexión. Vuelve a intentarlo.'
+              : 'No se pudo guardar. Vuelve a intentarlo.',
           )
           refresh()
         })
@@ -114,7 +115,7 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
       apply(await api.getBill(billId))
       chooseMe(participant.id)
     } catch {
-      setJoinError('Couldn’t join. Check your connection and try again.')
+      setJoinError('No has podido unirte. Revisa tu conexión y vuelve a intentarlo.')
     } finally {
       setJoining(false)
     }
@@ -124,7 +125,7 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
     const url = window.location.href.replace(/\/edit\/?$/, '')
     if (navigator.share) {
       try {
-        await navigator.share({ title: state.bill.title, text: `Split “${state.bill.title}”: pick what you had`, url })
+        await navigator.share({ title: state.bill.title, text: `Dividimos «${state.bill.title}»: marca lo que has tomado`, url })
         return
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return
@@ -133,45 +134,85 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
     }
     try {
       await navigator.clipboard.writeText(url)
-      showToast('Link copied')
+      showToast('Enlace copiado')
     } catch {
       try {
-        window.prompt('Copy this link:', url)
+        window.prompt('Copia este enlace:', url)
       } catch {
-        showToast('Copy the link from the address bar')
+        showToast('Copia el enlace desde la barra de direcciones')
       }
     }
   }
 
   const myName = state.participants.find((p) => p.id === me)?.name
   const myTotals = split.participants.find((p) => p.participantId === me)
+  const showPayBar = Boolean(me && tab === 'mine' && myTotals)
+
+  // How much of the bill total (extras included) is covered, so the numbers
+  // match the header total and the Summary tab.
+  const unclaimedCents = split.remainingCents
+  const claimedCents = split.assignedCents
+  const claimedPct = split.billTotalCents > 0 ? Math.min(100, Math.max(0, (claimedCents / split.billTotalCents) * 100)) : 0
+  const allClaimed = state.items.length > 0 && split.unclaimed.length === 0
 
   return (
     <div className="min-h-full">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-md items-center gap-1 px-2 py-2">
-          <Link to="/" className={btnGhost} aria-label="Home">
+      <header className="sticky top-0 z-20 border-b border-line bg-page/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-md items-center gap-1 px-2 pt-2 pb-1.5">
+          <Link to="/" className={btnGhost} aria-label="Inicio">
             <ArrowLeftIcon />
           </Link>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg leading-tight font-bold">{state.bill.title}</h1>
-            <p className="text-sm text-slate-500 tabular-nums">Total {fmt(split.billTotalCents)}</p>
+          <div className="min-w-0 flex-1 px-1">
+            <h1 className="truncate font-display text-xl leading-tight font-semibold tracking-tight">{state.bill.title}</h1>
+            <p className="money truncate text-sm text-ink-muted">
+              Total: <span className="font-semibold text-ink-soft">{fmt(split.billTotalCents)}</span>
+            </p>
           </div>
-          <Link to={`/b/${billId}/edit`} className={btnGhost} aria-label="Edit bill">
+          <Link to={`/b/${billId}/edit`} className={`${btnGhost} px-0`} aria-label="Editar cuenta">
             <PencilIcon />
           </Link>
-          <button type="button" onClick={share} className={btnGhost}>
-            <ShareIcon /> Share
+          <button type="button" onClick={share} className={`${btnGhost} bg-primary-tint`}>
+            <ShareIcon className="h-[1.125rem] w-[1.125rem]" /> Compartir
           </button>
         </div>
+        {state.items.length > 0 && (
+          <div className="mx-auto max-w-md px-4 pb-2.5">
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-sunken"
+              role="progressbar"
+              aria-label="Asignado hasta ahora"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(claimedPct)}
+              aria-valuetext={`${fmt(claimedCents)} de ${fmt(split.billTotalCents)} asignados`}
+            >
+              <div
+                className={`h-full rounded-full transition-[width,background-color] duration-500 ease-out ${allClaimed ? 'bg-ok' : 'bg-primary'}`}
+                style={{ width: `${claimedPct}%` }}
+              />
+            </div>
+            <p className="money mt-1 flex justify-between gap-2 text-xs text-ink-muted">
+              <span>
+                <span className="font-semibold text-ink-soft">{fmt(claimedCents)}</span> de {fmt(split.billTotalCents)} asignados
+              </span>
+              {allClaimed ? (
+                <span className="font-semibold text-ok-ink">Todo asignado</span>
+              ) : (
+                <span className="font-semibold text-due-ink">{fmt(unclaimedCents)} por asignar</span>
+              )}
+            </p>
+          </div>
+        )}
         {reconnecting && (
-          <p className="bg-amber-100 px-4 py-1 text-center text-xs font-medium text-amber-900" role="status">
-            Reconnecting…
+          <p className="bg-due-soft px-4 py-1 text-center text-xs font-semibold text-due-ink" role="status">
+            Reconectando…
           </p>
         )}
       </header>
 
-      <main className={`mx-auto flex max-w-md flex-col gap-4 px-4 pt-4 ${me && tab === 'mine' ? 'pb-32' : 'pb-10'}`}>
+      <main
+        className={`mx-auto flex max-w-md flex-col gap-4 px-4 pt-4 ${showPayBar ? 'pb-[calc(8rem+env(safe-area-inset-bottom))]' : 'pb-[max(2.5rem,env(safe-area-inset-bottom))]'}`}
+      >
         {!me ? (
           <NamePicker
             participants={state.participants}
@@ -182,24 +223,27 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
           />
         ) : (
           <>
-            <div className="flex items-center justify-between gap-2 px-1 text-sm">
-              <span className="text-slate-600">
-                You’re <strong className="text-slate-900">{myName}</strong>
+            <div className="flex items-center justify-between gap-2 pl-1 text-sm">
+              <span className="flex min-w-0 items-center gap-2 text-ink-soft">
+                {myName && <Avatar name={myName} isMe size="sm" />}
+                <span className="truncate">
+                  Eres <strong className="font-semibold text-ink">{myName}</strong>
+                </span>
               </span>
               <button
                 type="button"
                 onClick={() => chooseMe(null)}
-                className="min-h-11 px-2 font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-emerald-600"
+                className="press min-h-11 shrink-0 rounded-control px-2.5 font-semibold text-primary hover:bg-primary-tint focus-visible:outline-2 focus-visible:outline-primary"
               >
-                Not you?
+                ¿No eres tú?
               </button>
             </div>
 
-            <div role="tablist" aria-label="Bill views" className="grid grid-cols-2 rounded-2xl bg-slate-200/70 p-1">
+            <div role="tablist" aria-label="Vistas de la cuenta" className="grid grid-cols-2 gap-1 rounded-[1.0625rem] bg-sunken p-1">
               {(
                 [
-                  ['mine', 'My items'],
-                  ['summary', 'Summary'],
+                  ['mine', 'Lo mío'],
+                  ['summary', 'Resumen'],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -210,7 +254,7 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
                   aria-selected={tab === value}
                   aria-controls={`panel-${value}`}
                   onClick={() => setTab(value)}
-                  className={`min-h-11 rounded-xl font-semibold focus-visible:outline-2 focus-visible:outline-emerald-600 ${tab === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+                  className={`press min-h-11 rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${tab === value ? 'bg-paper text-ink shadow-card' : 'text-ink-muted hover:text-ink'}`}
                 >
                   {label}
                 </button>
@@ -228,30 +272,36 @@ function BillView({ state, reconnecting, refresh, apply }: ViewProps) {
         )}
       </main>
 
-      {me && tab === 'mine' && myTotals && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-md items-center justify-between gap-3 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            <div className="text-sm text-slate-500">
+      {showPayBar && myTotals && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="pointer-events-auto mx-auto flex max-w-md animate-rise items-center justify-between gap-3 rounded-card bg-ink px-4 py-3 text-page shadow-raised">
+            <div className="money min-w-0 text-xs leading-relaxed text-page/70">
               {state.bill.extraCents !== 0 ? (
                 <>
-                  Items {fmt(myTotals.itemsCents)}
+                  Artículos {fmt(myTotals.itemsCents)}
                   <br />
-                  {myTotals.extraCents < 0 ? 'Discount' : 'Extras'} {fmt(myTotals.extraCents)}
+                  {myTotals.extraCents < 0 ? 'Descuento' : 'Extras'} {fmt(myTotals.extraCents)}
                 </>
               ) : (
-                <>Your share</>
+                <>Tu parte</>
               )}
             </div>
-            <p className="text-right text-xl font-bold" aria-live="polite">
-              You pay <span className="tabular-nums">{fmt(myTotals.totalCents)}</span>
+            <p className="flex items-baseline gap-2 text-right" aria-live="polite">
+              <span className="text-sm font-semibold text-page/80">Pagas</span>
+              <span key={myTotals.totalCents} className="money inline-block animate-rise font-display text-[1.75rem] leading-none font-semibold">
+                {fmt(myTotals.totalCents)}
+              </span>
             </p>
           </div>
         </div>
       )}
 
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
+      <div
+        aria-live="polite"
+        className={`pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4 ${showPayBar ? 'bottom-[calc(6.25rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(1.5rem+env(safe-area-inset-bottom))]'}`}
+      >
         {toast && (
-          <p key={toast.n} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-lg">
+          <p key={toast.n} className="animate-rise rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-page shadow-raised">
             {toast.text}
           </p>
         )}

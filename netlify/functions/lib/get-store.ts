@@ -34,7 +34,7 @@ export function getStore(env: NodeJS.ProcessEnv = process.env): Promise<Store> {
     cacheKey = `supabase:${url}:${key}`
     make = () => SupabaseStore.connect(url, key)
   } else if (isOnNetlify(env)) {
-    throw notConfigured('The database is not configured (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)')
+    throw notConfigured('La base de datos no está configurada (define SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY)')
   } else {
     const file = localDataFile(env)
     cacheKey = `file:${file}`

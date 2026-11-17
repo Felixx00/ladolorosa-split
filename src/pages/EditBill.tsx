@@ -5,7 +5,7 @@ import { ApiRequestError, api } from '../api'
 import type { BillEditorValues } from '../components/BillEditor'
 import { BillEditor } from '../components/BillEditor'
 import { ArrowLeftIcon } from '../components/Icons'
-import { btnPrimary, LoadingScreen, MessageScreen } from '../components/ui'
+import { btnGhost, btnPrimary, LoadingScreen, MessageScreen } from '../components/ui'
 
 export function EditBill() {
   const { id = '' } = useParams()
@@ -49,21 +49,21 @@ export function EditBill() {
     return map
   }, [state])
 
-  if (loadError === 'not_found') return <MessageScreen title="Bill not found" text="The link may be wrong, or the bill was deleted." />
+  if (loadError === 'not_found') return <MessageScreen title="No encontramos la cuenta" text="Puede que el enlace esté mal o que la cuenta se haya borrado." />
   if (loadError === 'error') {
     return (
-      <MessageScreen title="Couldn’t load the bill" text="Check your connection and try again.">
+      <MessageScreen title="No se pudo cargar la cuenta" text="Revisa tu conexión y vuelve a intentarlo.">
         <button type="button" className={btnPrimary} onClick={() => {
             setLoadError(null)
             setAttempt((a) => a + 1)
           }}
         >
-          Try again
+          Reintentar
         </button>
       </MessageScreen>
     )
   }
-  if (!state || !initial) return <LoadingScreen label="Loading bill…" />
+  if (!state || !initial) return <LoadingScreen label="Cargando la cuenta…" />
 
   async function save(values: BillEditorValues) {
     if (!state) return
@@ -81,23 +81,29 @@ export function EditBill() {
       setSaveError(
         err instanceof ApiRequestError && err.code !== 'network' && err.code !== 'unknown'
           ? err.message
-          : 'Couldn’t save. Check your connection and try again.',
+          : 'No se pudo guardar. Revisa tu conexión y vuelve a intentarlo.',
       )
       setSaving(false)
     }
   }
 
   return (
-    <main className="mx-auto flex min-h-full max-w-md flex-col gap-5 px-4 pt-4 pb-10">
+    <main className="mx-auto flex min-h-full max-w-md flex-col gap-5 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
       <div className="flex items-center gap-1">
-        <Link to={`/b/${id}`} className="-ml-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-600" aria-label="Back to the bill">
+        <Link to={`/b/${id}`} className={`${btnGhost} -ml-2 px-0`} aria-label="Volver a la cuenta">
           <ArrowLeftIcon />
         </Link>
-        <h1 className="text-xl font-bold">Edit bill</h1>
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl leading-tight font-semibold tracking-tight">Editar cuenta</h1>
+          <p className="truncate text-sm text-ink-muted">{state.bill.title}</p>
+        </div>
       </div>
-      <BillEditor initial={initial} claimedUnits={claimedUnits} submitLabel="Save" busy={saving} error={saveError} onSubmit={save} />
-      <Link to={`/b/${id}`} className="inline-flex min-h-11 items-center self-center px-3 font-medium text-slate-600 hover:underline">
-        Cancel
+      <BillEditor initial={initial} claimedUnits={claimedUnits} submitLabel="Guardar cambios" busy={saving} error={saveError} onSubmit={save} />
+      <Link
+        to={`/b/${id}`}
+        className="press inline-flex min-h-11 items-center self-center rounded-control px-4 font-semibold text-ink-soft hover:bg-sunken focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        Cancelar
       </Link>
     </main>
   )

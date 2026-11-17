@@ -6,28 +6,28 @@ function formatterFor(currency: string): Intl.NumberFormat {
   let f = formatters.get(currency)
   if (!f) {
     try {
-      f = new Intl.NumberFormat('en', { style: 'currency', currency })
+      f = new Intl.NumberFormat('es-ES', { style: 'currency', currency })
     } catch {
       // Unknown currency code: plain number with 2 decimals
-      f = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      f = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     }
     formatters.set(currency, f)
   }
   return f
 }
 
-/** 1234 + "EUR" -> "€12.34" */
+/** 1234 + "EUR" -> "12,34 €" */
 export function formatMoney(cents: number, currency: string): string {
   return formatterFor(currency).format(cents / 100)
 }
 
-/** 1234 -> "12.34" (for prefilling inputs) */
+/** 1234 -> "12,34" (Spanish decimal comma, for prefilling inputs; parseMoney reads it back) */
 export function centsToInput(cents: number): string {
   const sign = cents < 0 ? '-' : ''
   const abs = Math.abs(cents)
   const whole = Math.floor(abs / 100)
   const frac = String(abs % 100).padStart(2, '0')
-  return `${sign}${whole}.${frac}`
+  return `${sign}${whole},${frac}`
 }
 
 /**

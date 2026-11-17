@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from 'react'
 import type { ItemInput } from '../../shared/types'
 import { centsToInput, DEFAULT_CURRENCIES, formatMoney, parseMoney } from '../money'
 import { AlertIcon, MinusIcon, PlusIcon, TrashIcon } from './Icons'
-import { btnGhost, btnPrimary, inputBase, Spinner } from './ui'
+import { btnPrimary, inputBase, labelBase, Spinner } from './ui'
 
 export interface BillEditorValues {
   title: string
@@ -50,6 +50,9 @@ function toRows(items: ItemInput[]): Row[] {
 
 const isBlank = (r: Row) => r.name.trim() === '' && r.priceText.trim() === ''
 
+const stepBtn =
+  'press inline-flex h-[2.875rem] w-10 items-center justify-center text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
+
 /**
  * Title, item rows, extras and currency, with a live total.
  * Used by the "new bill" screen and the "edit bill" screen.
@@ -82,13 +85,14 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
 
   const rowErrors = rows.map((r) => {
     if (isBlank(r)) return null
-    const nameErr = r.name.trim() === '' ? 'Add a name' : null
+    const nameErr = r.name.trim() === '' ? 'Ponle un nombre' : null
     const price = parseMoney(r.priceText)
-    const priceErr = price === null ? 'Enter a price' : price < 0 ? 'Price can’t be negative' : null
+    const priceErr = price === null ? 'Pon un precio' : price < 0 ? 'El precio no puede ser negativo' : null
     return nameErr || priceErr ? { name: nameErr, price: priceErr } : null
   })
   const filledRows = rows.filter((r) => !isBlank(r))
   const formValid = filledRows.length > 0 && rowErrors.every((e) => e === null) && extraValid
+  const unitCount = filledRows.reduce((n, r) => n + r.quantity, 0)
 
   function updateRow(key: string, patch: Partial<Row>) {
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
@@ -102,7 +106,7 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
       if (
         lost.length > 0 &&
         !window.confirm(
-          `Someone already claimed ${row.name || 'this item'}. Lowering the quantity to ${next} removes the claims on the extra unit. Continue?`,
+          `Alguien ya ha marcado ${row.name ? `«${row.name}»` : 'este artículo'}. Si bajas la cantidad a ${next}, se quitará lo marcado en la unidad que sobra. ¿Continuar?`,
         )
       ) {
         return
@@ -113,7 +117,7 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
 
   function removeRow(row: Row) {
     if (row.id && (claimedUnits?.[row.id]?.length ?? 0) > 0) {
-      if (!window.confirm(`People already claimed ${row.name || 'this item'}. Remove it and their claims?`)) return
+      if (!window.confirm(`Ya hay gente que ha marcado ${row.name ? `«${row.name}»` : 'este artículo'}. ¿Quitarlo junto con lo que han marcado?`)) return
     }
     setRows((rs) => {
       const next = rs.filter((r) => r.key !== row.key)
@@ -149,11 +153,11 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
   const scanMismatch = scanTotalCents != null && scanTotalCents !== total
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
       <div className="flex gap-3">
         <div className="min-w-0 flex-1">
-          <label htmlFor={`${uid}-title`} className="mb-1 block text-sm font-medium text-slate-700">
-            Title
+          <label htmlFor={`${uid}-title`} className={labelBase}>
+            Título
           </label>
           <input
             id={`${uid}-title`}
@@ -166,8 +170,8 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
           />
         </div>
         <div className="w-24 shrink-0">
-          <label htmlFor={`${uid}-currency`} className="mb-1 block text-sm font-medium text-slate-700">
-            Currency
+          <label htmlFor={`${uid}-currency`} className={labelBase}>
+            Moneda
           </label>
           <select
             id={`${uid}-currency`}
@@ -184,130 +188,134 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
         </div>
       </div>
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm font-medium text-slate-700">Items</legend>
+      <fieldset className="flex min-w-0 flex-col gap-2.5">
+        <legend className="mb-2.5 text-sm font-semibold text-ink-soft">Artículos</legend>
+        {/* Column hints so quantity and price read like a table */}
+        <div className="-mt-1 flex items-center gap-2 px-3 text-xs font-semibold tracking-wide text-ink-muted uppercase" aria-hidden="true">
+          <span className="w-[6.875rem] text-center">Cant.</span>
+          <span className="flex-1 text-right">Precio unidad</span>
+        </div>
         {rows.map((row, i) => {
           const err = showErrors ? rowErrors[i] : null
+          const price = parseMoney(row.priceText)
           return (
-            <div key={row.key} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-              <div className="flex items-start gap-2">
+            <div key={row.key} className="rounded-card border border-line bg-paper p-2.5 shadow-card">
+              <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <label htmlFor={`${uid}-name-${row.key}`} className="sr-only">
-                    Item {i + 1} name
+                    Nombre del artículo {i + 1}
                   </label>
                   <input
                     id={`${uid}-name-${row.key}`}
-                    className={`${inputBase} ${err?.name ? 'border-red-500' : ''}`}
+                    className={`${inputBase} font-semibold`}
                     value={row.name}
                     onChange={(e) => updateRow(row.key, { name: e.target.value })}
-                    placeholder="Item name"
+                    placeholder="Nombre del artículo"
                     maxLength={100}
                     autoComplete="off"
                     aria-invalid={err?.name ? true : undefined}
                   />
-                  {err?.name && <p className="mt-1 text-sm text-red-600">{err.name}</p>}
+                  {err?.name && <p className="mt-1 px-1 text-sm font-medium text-danger">{err.name}</p>}
                 </div>
                 <button
                   type="button"
                   onClick={() => removeRow(row)}
-                  className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-emerald-600"
-                  aria-label={`Remove ${row.name || `item ${i + 1}`}`}
+                  className="press inline-flex h-12 w-11 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-primary"
+                  aria-label={`Quitar ${row.name || `artículo ${i + 1}`}`}
                 >
                   <TrashIcon />
                 </button>
               </div>
               <div className="mt-2 flex items-start gap-2">
                 <div
-                  className="flex shrink-0 items-center rounded-xl border border-slate-300"
+                  className="flex shrink-0 items-center overflow-hidden rounded-control border border-line-strong bg-page"
                   role="group"
-                  aria-label="Quantity"
+                  aria-label="Cantidad"
                 >
-                  <button
-                    type="button"
-                    onClick={() => changeQuantity(row, -1)}
-                    disabled={row.quantity <= 1}
-                    className="inline-flex h-12 w-11 items-center justify-center rounded-l-xl text-slate-700 hover:bg-slate-50 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-emerald-600"
-                    aria-label="Decrease quantity"
-                  >
-                    <MinusIcon />
+                  <button type="button" onClick={() => changeQuantity(row, -1)} disabled={row.quantity <= 1} className={stepBtn} aria-label="Reducir cantidad">
+                    <MinusIcon className="h-4 w-4" />
                   </button>
-                  <span className="w-8 text-center text-base font-semibold tabular-nums" aria-live="polite">
+                  <span className="money w-7 text-center text-base font-bold" aria-live="polite">
                     {row.quantity}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => changeQuantity(row, 1)}
-                    disabled={row.quantity >= 99}
-                    className="inline-flex h-12 w-11 items-center justify-center rounded-r-xl text-slate-700 hover:bg-slate-50 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-emerald-600"
-                    aria-label="Increase quantity"
-                  >
-                    <PlusIcon />
+                  <button type="button" onClick={() => changeQuantity(row, 1)} disabled={row.quantity >= 99} className={stepBtn} aria-label="Aumentar cantidad">
+                    <PlusIcon className="h-4 w-4" />
                   </button>
                 </div>
+                <span className="mt-3 text-ink-muted" aria-hidden="true">
+                  ×
+                </span>
                 <div className="min-w-0 flex-1">
                   <label htmlFor={`${uid}-price-${row.key}`} className="sr-only">
-                    Item {i + 1} unit price
+                    Precio por unidad del artículo {i + 1}
                   </label>
                   <div className="relative">
                     <input
                       id={`${uid}-price-${row.key}`}
-                      className={`${inputBase} pr-12 text-right tabular-nums ${err?.price ? 'border-red-500' : ''}`}
+                      className={`${inputBase} money pr-12 text-right font-semibold`}
                       value={row.priceText}
                       onChange={(e) => updateRow(row.key, { priceText: e.target.value })}
                       inputMode="decimal"
-                      placeholder="0.00"
+                      placeholder="0,00"
                       autoComplete="off"
                       aria-invalid={err?.price ? true : undefined}
                     />
-                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">
+                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-ink-muted">
                       {currency}
                     </span>
                   </div>
-                  {err?.price && <p className="mt-1 text-right text-sm text-red-600">{err.price}</p>}
-                  {row.quantity > 1 && parseMoney(row.priceText) !== null && (
-                    <p className="mt-1 text-right text-xs text-slate-500">
-                      Price per unit · line total {fmt(row.quantity * (parseMoney(row.priceText) ?? 0))}
-                    </p>
-                  )}
+                  {err?.price && <p className="mt-1 text-right text-sm font-medium text-danger">{err.price}</p>}
                 </div>
               </div>
+              {row.quantity > 1 && price !== null && (
+                <p className="money mt-1.5 flex justify-between px-1 text-xs text-ink-muted">
+                  <span>Precio por unidad</span>
+                  <span>
+                    Total línea <strong className="font-semibold text-ink-soft">{fmt(row.quantity * price)}</strong>
+                  </span>
+                </p>
+              )}
             </div>
           )
         })}
-        <button type="button" onClick={addRow} className={`${btnGhost} self-start`}>
-          <PlusIcon /> Add item
+        <button
+          type="button"
+          onClick={addRow}
+          className="press flex min-h-12 items-center justify-center gap-2 rounded-card border-2 border-dashed border-line-strong font-semibold text-primary hover:border-primary hover:bg-primary-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <PlusIcon /> Añadir artículo
         </button>
-        {showErrors && filledRows.length === 0 && <p className="text-sm text-red-600">Add at least one item.</p>}
+        {showErrors && filledRows.length === 0 && <p className="text-sm font-medium text-danger">Añade al menos un artículo.</p>}
       </fieldset>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+      <div className="rounded-card border border-line bg-paper p-3 shadow-card">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <label htmlFor={`${uid}-extra`} className="text-sm font-medium text-slate-700">
-            Extras (tax, tip, service)
+          <label htmlFor={`${uid}-extra`} className="text-sm font-semibold text-ink-soft">
+            Extras <span className="font-normal text-ink-muted">(IVA, propina, servicio)</span>
           </label>
-          <div className="flex rounded-lg bg-slate-100 p-0.5 text-sm" role="group" aria-label="Extras type">
+          <div className="flex shrink-0 rounded-[0.625rem] bg-sunken p-0.5 text-sm" role="group" aria-label="Tipo de extra">
             <button
               type="button"
               onClick={() => setExtraIsDiscount(false)}
               aria-pressed={!extraIsDiscount}
-              className={`min-h-9 rounded-md px-2.5 font-medium ${!extraIsDiscount ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+              className={`press min-h-9 rounded-lg px-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-primary ${!extraIsDiscount ? 'bg-paper text-ink shadow-card' : 'text-ink-muted'}`}
             >
-              + Add
+              + Sumar
             </button>
             <button
               type="button"
               onClick={() => setExtraIsDiscount(true)}
               aria-pressed={extraIsDiscount}
-              className={`min-h-9 rounded-md px-2.5 font-medium ${extraIsDiscount ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+              className={`press min-h-9 rounded-lg px-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-primary ${extraIsDiscount ? 'bg-paper text-ink shadow-card' : 'text-ink-muted'}`}
             >
-              − Discount
+              − Descuento
             </button>
           </div>
         </div>
         <div className="relative">
           <input
             id={`${uid}-extra`}
-            className={`${inputBase} pr-12 text-right tabular-nums ${!extraValid && showErrors ? 'border-red-500' : ''}`}
+            className={`${inputBase} money pr-12 text-right font-semibold`}
             value={extraText}
             onChange={(e) => {
               const v = e.target.value
@@ -320,52 +328,65 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
               }
             }}
             inputMode="decimal"
-            placeholder="0.00"
+            placeholder="0,00"
             autoComplete="off"
+            aria-invalid={!extraValid && showErrors ? true : undefined}
           />
-          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">
+          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-ink-muted">
             {currency}
           </span>
         </div>
-        {!extraValid && showErrors && <p className="mt-1 text-sm text-red-600">Enter an amount or leave it empty.</p>}
+        {!extraValid && showErrors && <p className="mt-1 text-sm font-medium text-danger">Pon un importe o déjalo vacío.</p>}
       </div>
 
-      <div className="rounded-2xl bg-slate-900 px-4 py-3 text-white">
-        <div className="flex items-baseline justify-between">
-          <span className="text-sm text-slate-300">Items</span>
-          <span className="tabular-nums">{fmt(itemsTotal)}</span>
-        </div>
-        {extraCents !== 0 && (
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-slate-300">{extraCents < 0 ? 'Discount' : 'Extras'}</span>
-            <span className="tabular-nums">{fmt(extraCents)}</span>
+      {/* Bottom of the receipt */}
+      <div className="drop-shadow-[0_1px_1.5px_rgb(42_33_27/0.16)]">
+      <div className="edge-bottom bg-paper">
+        <div className="px-4 pt-4 pb-4">
+          <div className="money flex items-baseline justify-between py-0.5 text-sm text-ink-soft">
+            <span>
+              Artículos{unitCount > 0 && <span className="text-ink-muted"> · {filledRows.length} {filledRows.length === 1 ? 'línea' : 'líneas'}</span>}
+            </span>
+            <span>{fmt(itemsTotal)}</span>
           </div>
-        )}
-        <div className="mt-1 flex items-baseline justify-between text-lg font-semibold">
-          <span>Total</span>
-          <span className="tabular-nums" aria-live="polite">
-            {fmt(total)}
-          </span>
+          {extraCents !== 0 && (
+            <div className="money flex items-baseline justify-between py-0.5 text-sm text-ink-soft">
+              <span>{extraCents < 0 ? 'Descuento' : 'Extras'}</span>
+              <span>{fmt(extraCents)}</span>
+            </div>
+          )}
+          <div className="rule-dashed my-2.5" aria-hidden="true" />
+          <div className="flex items-baseline justify-between">
+            <span className="text-sm font-bold tracking-[0.08em] uppercase">Total</span>
+            <span className="money font-display text-[1.75rem] leading-none font-semibold" aria-live="polite">
+              {fmt(total)}
+            </span>
+          </div>
+          {scanTotalCents != null && !scanMismatch && (
+            <p className="mt-2 text-right text-xs font-medium text-ok-ink">Coincide con el total de la cuenta</p>
+          )}
         </div>
+      </div>
       </div>
 
       {scanMismatch && (
-        <div className="flex gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+        <div className="-mt-2 flex gap-2.5 rounded-control border border-due-line bg-due-soft p-3.5 text-sm text-due-ink" role="status">
           <AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
           <p>
-            The bill says <strong>{fmt(scanTotalCents)}</strong>, items add up to <strong>{fmt(total)}</strong> — check
-            the list.
+            La cuenta dice <strong className="money">{fmt(scanTotalCents)}</strong>, pero los artículos suman{' '}
+            <strong className="money">{fmt(total)}</strong>. Revisa la lista.
           </p>
         </div>
       )}
 
       {error && (
-        <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">
+        <p className="flex gap-2.5 rounded-control border border-danger/25 bg-danger-soft p-3.5 text-sm font-medium text-danger" role="alert">
+          <AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
           {error}
         </p>
       )}
 
-      <button type="submit" className={`${btnPrimary} w-full`} disabled={busy}>
+      <button type="submit" className={`${btnPrimary} min-h-14 w-full text-lg`} disabled={busy}>
         {busy && <Spinner />}
         {submitLabel}
       </button>
@@ -375,5 +396,5 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
 
 function defaultTitle(): string {
   const d = new Date()
-  return `Bill ${d.toLocaleDateString('en', { day: 'numeric', month: 'short' })}`
+  return `Cuenta ${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
 }

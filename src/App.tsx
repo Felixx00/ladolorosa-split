@@ -13,7 +13,7 @@ export default function App() {
         <Route path="/new" element={<NewBill />} />
         <Route path="/b/:id" element={<BillPage />} />
         <Route path="/b/:id/edit" element={<EditBill />} />
-        <Route path="*" element={<MessageScreen title="Page not found" text="There’s nothing here." />} />
+        <Route path="*" element={<MessageScreen title="Página no encontrada" text="Aquí no hay nada." />} />
       </Routes>
     </BrowserRouter>
   )

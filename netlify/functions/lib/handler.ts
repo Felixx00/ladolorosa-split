@@ -29,40 +29,40 @@ function route(path: string, methods: Route['methods']) {
 
 async function readJson(req: Request): Promise<unknown> {
   const text = await req.text()
-  if (text.length > MAX_BODY_CHARS) throw new HttpError(413, 'invalid', 'Request body is too large')
-  if (!text.trim()) throw invalid('Request body must be JSON')
+  if (text.length > MAX_BODY_CHARS) throw new HttpError(413, 'invalid', 'La petición es demasiado grande')
+  if (!text.trim()) throw invalid('El cuerpo de la petición debe ser JSON')
   try {
     return JSON.parse(text)
   } catch {
-    throw invalid('Request body is not valid JSON')
+    throw invalid('El cuerpo de la petición no es un JSON válido')
   }
 }
 
 /** Path ids that are not UUIDs can never exist: answer 404 without touching the DB. */
 function billId(ctx: Ctx): string {
   const id = ctx.params[0]
-  if (!v.isUuid(id)) throw notFound('Bill not found')
+  if (!v.isUuid(id)) throw notFound('No encontramos la cuenta')
   return id.toLowerCase()
 }
 
 async function loadState(store: Store, id: string): Promise<BillState> {
   const state = await store.getState(id)
-  if (!state) throw notFound('Bill not found')
+  if (!state) throw notFound('No encontramos la cuenta')
   return state
 }
 
 function found(state: BillState | null): BillState {
-  if (!state) throw notFound('Bill not found')
+  if (!state) throw notFound('No encontramos la cuenta')
   return state
 }
 
 function checkClaimTarget(state: BillState, claim: ClaimInput): void {
   const item = state.items.find((i) => i.id === claim.itemId)
-  if (!item) throw invalid('Item does not belong to this bill')
+  if (!item) throw invalid('El artículo no pertenece a esta cuenta')
   if (!state.participants.some((p) => p.id === claim.participantId)) {
-    throw invalid('Participant does not belong to this bill')
+    throw invalid('La persona no pertenece a esta cuenta')
   }
-  if (claim.unit >= item.quantity) throw invalid(`unit must be between 0 and ${item.quantity - 1}`)
+  if (claim.unit >= item.quantity) throw invalid(`unit debe estar entre 0 y ${item.quantity - 1}`)
 }
 
 // ---------- Routes ----------
@@ -71,7 +71,7 @@ route('/api/auth', {
   POST: async ({ req, env }) => {
     const password = getAppPassword(env)
     const body = v.requireObject(await readJson(req))
-    if (!checkPassword(body.password, password)) throw unauthorized('Wrong password')
+    if (!checkPassword(body.password, password)) throw unauthorized('Contraseña incorrecta')
     return json({ token: issueToken(password) })
   },
   GET: async ({ req, env }) => {
@@ -111,7 +111,7 @@ route('/api/bills/:id/items', {
     const state = await loadState(store, id)
     const known = new Set(state.items.map((i) => i.id))
     for (const it of items) {
-      if (it.id && !known.has(it.id)) throw invalid(`Item ${it.id} does not belong to this bill`)
+      if (it.id && !known.has(it.id)) throw invalid(`El artículo ${it.id} no pertenece a esta cuenta`)
     }
     return json(found(await store.replaceItems(id, items)))
   },
@@ -126,10 +126,10 @@ route('/api/bills/:id/participants', {
     const existing = state.participants.find((p) => p.name.toLowerCase() === name.toLowerCase())
     if (existing) return json(existing, 200)
     if (state.participants.length >= v.LIMITS.maxParticipants) {
-      throw invalid(`A bill can have at most ${v.LIMITS.maxParticipants} participants`)
+      throw invalid(`Una cuenta puede tener como máximo ${v.LIMITS.maxParticipants} personas`)
     }
     const res = await store.addParticipant(id, name)
-    if (!res) throw notFound('Bill not found')
+    if (!res) throw notFound('No encontramos la cuenta')
     return json(res.participant, res.created ? 201 : 200)
   },
 })
@@ -197,13 +197,13 @@ export async function handleRequest(req: Request, env: Env = process.env): Promi
       if (!m) continue
       const fn = r.methods[req.method.toUpperCase()]
       if (!fn) {
-        const res = json({ error: `Method ${req.method} not allowed`, code: 'method_not_allowed' }, 405)
+        const res = json({ error: `Método ${req.method} no permitido`, code: 'method_not_allowed' }, 405)
         res.headers.set('Allow', Object.keys(r.methods).join(', '))
         return res
       }
       return await fn({ req, env, params: m.slice(1).map(safeDecode) })
     }
-    throw notFound(`No API route for ${req.method} ${path}`)
+    throw notFound(`No existe la ruta ${req.method} ${path} en la API`)
   } catch (err) {
     return errorResponse(err)
   }

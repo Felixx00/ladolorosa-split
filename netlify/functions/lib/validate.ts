@@ -29,32 +29,32 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function requireObject(value: unknown, what = 'Request body'): Record<string, unknown> {
-  if (!isObject(value)) throw invalid(`${what} must be a JSON object`)
+export function requireObject(value: unknown, what = 'El cuerpo de la petición'): Record<string, unknown> {
+  if (!isObject(value)) throw invalid(`${what}: debe ser un objeto JSON`)
   return value
 }
 
 export function text(value: unknown, field: string, max: number): string {
-  if (typeof value !== 'string') throw invalid(`${field} must be a string`)
+  if (typeof value !== 'string') throw invalid(`${field}: debe ser un texto`)
   const trimmed = value.trim().replace(/\s+/g, ' ')
   const len = charLength(trimmed)
-  if (len < 1) throw invalid(`${field} must not be empty`)
-  if (len > max) throw invalid(`${field} must be at most ${max} characters`)
+  if (len < 1) throw invalid(`${field}: no puede estar vacío`)
+  if (len > max) throw invalid(`${field}: máximo ${max} caracteres`)
   return trimmed
 }
 
 export function int(value: unknown, field: string, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) {
-    throw invalid(`${field} must be an integer`)
+    throw invalid(`${field}: debe ser un número entero`)
   }
-  if (value < min || value > max) throw invalid(`${field} must be between ${min} and ${max}`)
+  if (value < min || value > max) throw invalid(`${field}: debe estar entre ${min} y ${max}`)
   return value
 }
 
 export function currency(value: unknown): string {
-  if (typeof value !== 'string') throw invalid('currency must be a string')
+  if (typeof value !== 'string') throw invalid('currency: debe ser un texto')
   const c = value.trim().toUpperCase()
-  if (!/^[A-Z]{3}$/.test(c)) throw invalid('currency must be a 3-letter ISO 4217 code')
+  if (!/^[A-Z]{3}$/.test(c)) throw invalid('currency: debe ser un código ISO 4217 de 3 letras')
   return c
 }
 
@@ -70,21 +70,21 @@ export function itemInput(value: unknown, index: number, allowId: boolean): Item
     unitPriceCents: int(o.unitPriceCents, `items[${index}].unitPriceCents`, 0, LIMITS.unitPriceMax),
   }
   if (allowId && o.id !== undefined && o.id !== null) {
-    if (!isUuid(o.id)) throw invalid(`items[${index}].id must be a UUID`)
+    if (!isUuid(o.id)) throw invalid(`items[${index}].id: debe ser un UUID`)
     item.id = o.id.toLowerCase()
   }
   return item
 }
 
 export function itemList(value: unknown, allowIds: boolean): ItemInput[] {
-  if (!Array.isArray(value)) throw invalid('items must be an array')
-  if (value.length > LIMITS.maxItems) throw invalid(`A bill can have at most ${LIMITS.maxItems} items`)
+  if (!Array.isArray(value)) throw invalid('items: debe ser una lista')
+  if (value.length > LIMITS.maxItems) throw invalid(`Una cuenta puede tener como máximo ${LIMITS.maxItems} artículos`)
   const items = value.map((v, i) => itemInput(v, i, allowIds))
   if (allowIds) {
     const seen = new Set<string>()
     for (const it of items) {
       if (!it.id) continue
-      if (seen.has(it.id)) throw invalid(`Item id ${it.id} appears twice`)
+      if (seen.has(it.id)) throw invalid(`El artículo ${it.id} aparece dos veces`)
       seen.add(it.id)
     }
   }
@@ -125,8 +125,8 @@ export function participantName(body: unknown): string {
 /** Shape-only validation; the handler checks ids and unit against the bill. */
 export function claimInput(body: unknown): ClaimInput {
   const o = requireObject(body)
-  if (!isUuid(o.itemId)) throw invalid('itemId must be a UUID')
-  if (!isUuid(o.participantId)) throw invalid('participantId must be a UUID')
+  if (!isUuid(o.itemId)) throw invalid('itemId: debe ser un UUID')
+  if (!isUuid(o.participantId)) throw invalid('participantId: debe ser un UUID')
   return {
     itemId: o.itemId.toLowerCase(),
     participantId: o.participantId.toLowerCase(),

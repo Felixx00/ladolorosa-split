@@ -1,22 +1,30 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { TableMark } from './Icons'
 
-// Shared class strings so buttons look the same everywhere.
-const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600'
+// Shared class strings so controls look the same everywhere. Colours come from the @theme tokens in index.css.
+const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
-export const btnPrimary = `inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-base font-semibold text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`
+export const btnPrimary = `press inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-primary px-5 text-base font-semibold text-white shadow-raised hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none ${focus}`
 
-export const btnSecondary = `inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-5 text-base font-semibold text-slate-800 hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`
+export const btnSecondary = `press inline-flex min-h-12 items-center justify-center gap-2 rounded-control border border-line-strong bg-paper px-5 text-base font-semibold text-ink shadow-card hover:border-ink-muted hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 ${focus}`
 
-export const btnGhost = `inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 font-medium text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`
+export const btnGhost = `press inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-control px-3 font-semibold text-primary hover:bg-primary-tint active:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-45 ${focus}`
 
-export const inputBase = `block w-full min-h-12 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/30`
+export const inputBase = `block w-full min-h-12 rounded-control border border-line-strong bg-paper px-3.5 text-base text-ink shadow-[inset_0_1px_2px_rgb(42_33_27/0.05)] placeholder:text-ink-muted/70 transition-[border-color,box-shadow] focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/20 aria-invalid:border-danger aria-invalid:focus:ring-danger/20`
+
+export const labelBase = 'mb-1.5 block text-sm font-semibold text-ink-soft'
+
+/** Small uppercase heading above a group */
+export const eyebrow = 'text-xs font-bold tracking-[0.08em] text-ink-muted uppercase'
+
+export const card = 'rounded-card border border-line bg-paper shadow-card'
 
 export function Spinner({ className = 'h-5 w-5' }: { className?: string }) {
   return (
     <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
-      <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" />
+      <path d="M21.5 12A9.5 9.5 0 0 0 12 2.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
     </svg>
   )
 }
@@ -24,22 +32,49 @@ export function Spinner({ className = 'h-5 w-5' }: { className?: string }) {
 /** Full-screen centered message (not found, load error...) */
 export function MessageScreen({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center gap-4 px-4 py-10 text-center">
-      <h1 className="text-2xl font-bold">{title}</h1>
-      {text && <p className="text-slate-600">{text}</p>}
-      {children}
-      <Link to="/" className={btnSecondary}>
-        Go home
-      </Link>
+    <main className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center gap-4 px-6 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-center">
+      <TableMark className="mb-2 h-28 w-28" />
+      <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+      {text && <p className="max-w-xs text-ink-soft">{text}</p>}
+      <div className="mt-2 flex w-full max-w-xs flex-col gap-3">
+        {children}
+        <Link to="/" className={btnSecondary}>
+          Volver al inicio
+        </Link>
+      </div>
     </main>
   )
 }
 
-export function LoadingScreen({ label = 'Loading…' }: { label?: string }) {
+/** Skeleton of a bill-like screen while data loads */
+export function LoadingScreen({ label = 'Cargando…' }: { label?: string }) {
   return (
-    <main className="flex min-h-full items-center justify-center gap-3 text-slate-500" role="status">
-      <Spinner />
-      <span>{label}</span>
-    </main>
+    <div className="min-h-full" role="status" aria-live="polite">
+      <div className="border-b border-line bg-page pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex max-w-md items-center gap-3 px-4 py-3" aria-hidden="true">
+          <span className="h-9 w-9 rounded-full bg-sunken animate-shimmer" />
+          <span className="flex flex-1 flex-col gap-2">
+            <span className="h-4 w-2/5 rounded-full bg-sunken animate-shimmer" />
+            <span className="h-3 w-1/4 rounded-full bg-sunken animate-shimmer" />
+          </span>
+        </div>
+      </div>
+      <div className="mx-auto flex max-w-md flex-col gap-2.5 px-4 pt-5" aria-hidden="true">
+        <span className="mb-2 h-11 rounded-control bg-sunken animate-shimmer" />
+        {[0, 1, 2, 3, 4].map((i) => (
+          <span key={i} className={`${card} flex items-center gap-3 p-4`} style={{ animationDelay: `${i * 80}ms` }}>
+            <span className="h-7 w-7 rounded-full bg-sunken animate-shimmer" />
+            <span className="flex flex-1 flex-col gap-2">
+              <span className="h-3.5 rounded-full bg-sunken animate-shimmer" style={{ width: `${70 - i * 9}%` }} />
+              <span className="h-3 w-1/3 rounded-full bg-sunken animate-shimmer" />
+            </span>
+            <span className="h-3.5 w-12 rounded-full bg-sunken animate-shimmer" />
+          </span>
+        ))}
+        <span className="mt-2 flex items-center justify-center gap-2 text-sm text-ink-muted">
+          <Spinner className="h-4 w-4" /> {label}
+        </span>
+      </div>
+    </div>
   )
 }

@@ -1,7 +1,8 @@
 import type { FormEvent } from 'react'
 import { useState } from 'react'
 import type { Participant } from '../../shared/types'
-import { btnPrimary, inputBase, Spinner } from '../components/ui'
+import { Avatar } from '../components/Avatar'
+import { btnPrimary, card, inputBase, Spinner } from '../components/ui'
 
 interface Props {
   participants: Participant[]
@@ -24,36 +25,39 @@ export function NamePicker({ participants, busy, error, onJoin, onPick }: Props)
   }
 
   return (
-    <div className="flex flex-col gap-6 rounded-3xl bg-white p-5 shadow-sm">
+    <div className={`${card} flex animate-rise flex-col gap-6 p-5`}>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <label htmlFor="my-name" className="text-xl font-bold">
-          What’s your name?
-        </label>
+        <div>
+          <label htmlFor="my-name" className="font-display text-2xl font-semibold tracking-tight">
+            ¿Cómo te llamas?
+          </label>
+          <p className="mt-1 text-sm text-ink-soft">Así tus amigos sabrán qué has tomado. No hace falta registrarse.</p>
+        </div>
         <input
           id="my-name"
           className={inputBase}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Ana"
+          placeholder="Por ejemplo, Ana"
           maxLength={40}
           autoComplete="given-name"
           autoCapitalize="words"
           enterKeyHint="go"
         />
         {error && (
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm font-medium text-danger" role="alert">
             {error}
           </p>
         )}
         <button type="submit" className={`${btnPrimary} w-full`} disabled={busy || !name.trim()}>
-          {busy && <Spinner />} Continue
+          {busy && <Spinner />} Continuar
         </button>
       </form>
 
       {sorted.length > 0 && (
-        <section aria-labelledby="already-here">
-          <h2 id="already-here" className="mb-2 text-sm font-medium text-slate-600">
-            Already here? Tap your name
+        <section aria-labelledby="already-here" className="border-t border-dashed border-line-strong pt-5">
+          <h2 id="already-here" className="mb-3 text-sm font-semibold text-ink-soft">
+            ¿Ya estás en la lista? Toca tu nombre
           </h2>
           <ul className="flex flex-wrap gap-2">
             {sorted.map((p) => (
@@ -62,9 +66,10 @@ export function NamePicker({ participants, busy, error, onJoin, onPick }: Props)
                   type="button"
                   onClick={() => onPick(p.id)}
                   disabled={busy}
-                  className="min-h-11 rounded-full border border-slate-300 bg-white px-4 font-medium hover:border-emerald-600 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
+                  className="press inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-line-strong bg-paper py-1 pr-4 pl-1.5 font-semibold hover:border-primary hover:bg-primary-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-45"
                 >
-                  {p.name}
+                  <Avatar name={p.name} size="md" />
+                  <span className="truncate">{p.name}</span>
                 </button>
               </li>
             ))}

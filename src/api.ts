@@ -64,7 +64,7 @@ async function request<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new ApiRequestError('Could not reach the server', 'network', 0)
+    throw new ApiRequestError('No se pudo conectar con el servidor', 'network', 0)
   }
 
   let data: unknown = null
@@ -80,7 +80,7 @@ async function request<T>(
   if (!res.ok) {
     const err = (data ?? {}) as Partial<ApiError>
     throw new ApiRequestError(
-      err.error || `Request failed (${res.status})`,
+      err.error || `Algo ha fallado en el servidor (${res.status})`,
       err.code || (res.status === 404 ? 'not_found' : 'unknown'),
       res.status,
     )

@@ -56,14 +56,20 @@ export function eachCents(item: Item, unit: number, claimantCount: number, share
   return claimantCount > 0 ? Math.ceil(item.unitPriceCents / claimantCount) : item.unitPriceCents
 }
 
-/** Ids -> display names, "You" first */
+/** Display name used for "me" in name lists */
+export const ME_LABEL = 'Tú'
+
+/** Ids -> display names, "Tú" first */
 export function namesFor(ids: string[], me: string | null, nameOf: (id: string) => string): string[] {
   const sorted = [...ids].sort((a, b) => (a === me ? -1 : b === me ? 1 : 0))
-  return sorted.map((id) => (id === me ? 'You' : nameOf(id)))
+  return sorted.map((id) => (id === me ? ME_LABEL : nameOf(id)))
 }
 
-/** ["You", "Ana", "Luis"] -> "You, Ana & Luis" */
+/** ["Tú", "Ana", "Luis"] -> "Tú, Ana y Luis" */
 export function joinNames(names: string[]): string {
   if (names.length <= 1) return names.join('')
-  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
+  const last = names[names.length - 1]
+  // "y" becomes "e" before an /i/ sound: "Ana e Inés", "Luis e Hilario" (but "y Hierro")
+  const and = /^h?[iíIÍ](?![aeiouáéíóú])/i.test(last) ? 'e' : 'y'
+  return `${names.slice(0, -1).join(', ')} ${and} ${last}`
 }

@@ -1,11 +1,178 @@
 @import 'tailwindcss';
 
-html,
-body,
-#root {
-  height: 100%;
+/*
+ * Design tokens. Everything visual comes from here: retune the look in one place.
+ * Feeling: a warm dinner with friends, with the clarity of a well-made receipt.
+ */
+@theme {
+  /* Type */
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Newsreader', ui-serif, Georgia, Cambria, 'Times New Roman', serif;
+
+  /* Surfaces */
+  --color-page: #fbf6ee; /* warm cream page */
+  --color-paper: #fffdf9; /* cards, receipt paper */
+  --color-sunken: #f3eadc; /* wells, segmented control, skeletons */
+  --color-line: #ebe0cf; /* hairlines, dashed receipt rules */
+  --color-line-strong: #d8c8b2; /* input borders */
+
+  /* Ink */
+  --color-ink: #2a211b; /* main text */
+  --color-ink-soft: #5c4f46; /* secondary text */
+  --color-ink-muted: #75665a; /* meta text (AA on page and paper) */
+
+  /* Primary: cobalt, like the tiles on a Mediterranean terrace. Buttons + "this is mine" */
+  --color-primary: #2d47b8;
+  --color-primary-strong: #223790;
+  --color-primary-soft: #e3e8fa;
+  --color-primary-tint: #f2f4fd;
+
+  /* "Not claimed yet / still to cover": terracotta */
+  --color-due: #b4532a;
+  --color-due-ink: #923c19;
+  --color-due-soft: #fbeadf;
+  --color-due-line: #eebfa3;
+
+  /* "Everything is covered": sage */
+  --color-ok: #3e7a4f;
+  --color-ok-ink: #2c5e3a;
+  --color-ok-soft: #e6f1e5;
+  --color-ok-line: #b9d6bb;
+
+  --color-danger: #b42318;
+  --color-danger-soft: #fdecea;
+
+  /* Shape */
+  --radius-card: 1.125rem;
+  --radius-control: 0.875rem;
+
+  /* One shadow language: warm, soft, low */
+  --shadow-card: 0 1px 0 rgb(42 33 27 / 0.04), 0 1px 3px rgb(42 33 27 / 0.07);
+  --shadow-raised: 0 10px 28px -12px rgb(42 33 27 / 0.28), 0 2px 6px rgb(42 33 27 / 0.06);
+  --shadow-sheet: 0 -16px 40px -16px rgb(42 33 27 / 0.35);
+
+  /* Motion: quick and quiet */
+  --animate-fade-in: fade-in 160ms ease-out both;
+  --animate-sheet-up: sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pop: pop 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-rise: rise 200ms ease-out both;
+  --animate-scan: scan 1.8s ease-in-out infinite alternate;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes sheet-up {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  @keyframes pop {
+    0% {
+      transform: scale(0.6);
+      opacity: 0.4;
+    }
+    70% {
+      transform: scale(1.08);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(6px);
+      opacity: 0;
+    }
+  }
+  @keyframes scan {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(58px);
+    }
+  }
+  @keyframes shimmer {
+    50% {
+      opacity: 0.55;
+    }
+  }
 }
 
-body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+/* Amounts: tabular, lining figures so columns of prices line up */
+@utility money {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+}
+
+/* Press feedback for anything tappable */
+@utility press {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+  -webkit-tap-highlight-color: transparent;
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Dashed receipt rule */
+@utility rule-dashed {
+  background-image: linear-gradient(to right, var(--color-line-strong) 55%, transparent 0);
+  background-size: 9px 1px;
+  background-repeat: repeat-x;
+  height: 1px;
+}
+
+/* Torn paper edge at the bottom / top of a receipt */
+@utility edge-bottom {
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  padding-bottom: 7px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-page font-sans text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--color-primary-soft);
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline-color: var(--color-primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .press:active {
+    transform: none !important;
+  }
 }

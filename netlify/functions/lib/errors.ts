@@ -14,8 +14,8 @@ export class HttpError extends Error {
 }
 
 export const invalid = (message: string) => new HttpError(400, 'invalid', message)
-export const notFound = (message = 'Not found') => new HttpError(404, 'not_found', message)
-export const unauthorized = (message = 'Wrong or missing password') =>
+export const notFound = (message = 'No encontrado') => new HttpError(404, 'not_found', message)
+export const unauthorized = (message = 'Contraseña incorrecta o ausente') =>
   new HttpError(401, 'unauthorized', message)
 export const notConfigured = (message: string) => new HttpError(503, 'not_configured', message)
 
@@ -32,6 +32,6 @@ export function errorResponse(err: unknown): Response {
     return json(body, err.status)
   }
   console.error('[api] unexpected error', err)
-  const body: ApiError = { error: 'Internal server error', code: 'internal' }
+  const body: ApiError = { error: 'Error interno del servidor. Inténtalo de nuevo.', code: 'internal' }
   return json(body, 500)
 }

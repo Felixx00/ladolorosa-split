@@ -31,19 +31,19 @@ type FetchFn = typeof fetch
 
 export function validateScanInput(body: unknown): ScanInput {
   const o = requireObject(body)
-  if (typeof o.mimeType !== 'string') throw invalid('mimeType must be a string')
+  if (typeof o.mimeType !== 'string') throw invalid('mimeType: debe ser un texto')
   const mimeType = o.mimeType.trim().toLowerCase().replace('image/jpg', 'image/jpeg')
   if (!(ALLOWED_MIME_TYPES as readonly string[]).includes(mimeType)) {
-    throw invalid(`Unsupported image type "${o.mimeType}". Use JPEG, PNG, WebP or HEIC.`)
+    throw invalid(`Tipo de imagen no compatible: «${o.mimeType}». Usa JPEG, PNG, WebP o HEIC.`)
   }
-  if (typeof o.imageBase64 !== 'string') throw invalid('imageBase64 must be a string')
+  if (typeof o.imageBase64 !== 'string') throw invalid('imageBase64: debe ser un texto')
   // Tolerate a data URL prefix and line breaks even though the contract says plain base64.
   const imageBase64 = o.imageBase64.replace(/^data:[^,]*,/, '').replace(/\s+/g, '')
-  if (imageBase64.length === 0) throw invalid('imageBase64 is empty')
+  if (imageBase64.length === 0) throw invalid('imageBase64: está vacío')
   if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
-    throw new HttpError(413, 'invalid', 'Image is too large (max about 3.5 MB). Try a smaller photo.')
+    throw new HttpError(413, 'invalid', 'La imagen es demasiado grande (máximo unos 3,5 MB). Prueba con una foto más pequeña.')
   }
-  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(imageBase64)) throw invalid('imageBase64 is not valid base64')
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(imageBase64)) throw invalid('imageBase64: no es base64 válido')
   return { imageBase64, mimeType }
 }
 
@@ -196,7 +196,7 @@ export function parseModelJson(text: string): unknown {
         // fall through
       }
     }
-    throw new HttpError(502, 'scan_failed', 'The AI returned something that is not JSON')
+    throw new HttpError(502, 'scan_failed', 'La IA ha devuelto algo que no se puede leer. Prueba otra vez o añade los artículos a mano.')
   }
 }
 
@@ -209,7 +209,7 @@ export function interactionText(body: unknown): string {
     output_text?: string
   }
   if (b.status && b.status !== 'completed') {
-    throw new HttpError(502, 'scan_failed', `The AI did not finish reading the bill (status: ${b.status})`)
+    throw new HttpError(502, 'scan_failed', `La IA no ha terminado de leer la cuenta (estado: ${b.status}). Prueba otra vez o añade los artículos a mano.`)
   }
   const parts: string[] = []
   for (const step of b.steps ?? []) {
@@ -221,7 +221,7 @@ export function interactionText(body: unknown): string {
     for (const o of b.outputs ?? []) if (o.type === 'text' && typeof o.text === 'string') parts.push(o.text)
   }
   if (parts.length === 0 && typeof b.output_text === 'string') parts.push(b.output_text)
-  if (parts.length === 0) throw new HttpError(502, 'scan_failed', 'The AI returned no text')
+  if (parts.length === 0) throw new HttpError(502, 'scan_failed', 'La IA no ha devuelto nada. Prueba otra vez o añade los artículos a mano.')
   return parts.join('')
 }
 
@@ -251,7 +251,9 @@ async function callGemini(input: ScanInput, apiKey: string, model: string, fetch
     throw new HttpError(
       502,
       'scan_failed',
-      timedOut ? 'The AI took too long to read the bill' : 'Could not reach the AI service',
+      timedOut
+        ? 'La IA ha tardado demasiado en leer la cuenta. Prueba otra vez o añade los artículos a mano.'
+        : 'No se pudo conectar con el servicio de IA. Prueba otra vez o añade los artículos a mano.',
     )
   }
   const bodyText = await res.text()
@@ -259,10 +261,10 @@ async function callGemini(input: ScanInput, apiKey: string, model: string, fetch
     console.error(`[scan] Gemini HTTP ${res.status}: ${bodyText.slice(0, 500)}`)
     const msg =
       res.status === 429
-        ? 'The free AI quota is used up for now. Try again in a minute or enter the items by hand.'
+        ? 'Se ha agotado la cuota gratuita de la IA por ahora. Prueba dentro de un minuto o añade los artículos a mano.'
         : res.status === 503
-          ? 'The free AI service is overloaded right now. Try again in a moment or enter the items by hand.'
-          : `The AI service returned an error (HTTP ${res.status})`
+          ? 'El servicio gratuito de IA está saturado ahora mismo. Prueba en un momento o añade los artículos a mano.'
+          : `El servicio de IA ha devuelto un error (HTTP ${res.status}). Añade los artículos a mano.`
     // Overloaded or out of quota: another model may still answer.
     if (res.status === 429 || res.status === 500 || res.status === 503) throw new UpstreamBusy(502, 'scan_failed', msg)
     throw new HttpError(502, 'scan_failed', msg)
@@ -271,7 +273,7 @@ async function callGemini(input: ScanInput, apiKey: string, model: string, fetch
   try {
     body = JSON.parse(bodyText)
   } catch {
-    throw new HttpError(502, 'scan_failed', 'The AI service returned an unreadable response')
+    throw new HttpError(502, 'scan_failed', 'El servicio de IA ha devuelto una respuesta ilegible. Prueba otra vez o añade los artículos a mano.')
   }
   return parseModelJson(interactionText(body))
 }
@@ -283,7 +285,7 @@ export async function scanBill(
   retryPauseMs: number = RETRY_PAUSE_MS,
 ): Promise<ScanResult> {
   const apiKey = env.GEMINI_API_KEY?.trim()
-  if (!apiKey) throw notConfigured('Bill scanning is not configured (GEMINI_API_KEY is not set)')
+  if (!apiKey) throw notConfigured('El escaneo de cuentas no está configurado (falta GEMINI_API_KEY)')
   // GEMINI_MODEL may be one model or a comma-separated list, tried in order.
   const configured = (env.GEMINI_MODEL ?? '')
     .split(',')
@@ -310,5 +312,5 @@ export async function scanBill(
       if (Date.now() >= deadline) break
     }
   }
-  throw busy ?? new HttpError(502, 'scan_failed', 'No AI model is configured')
+  throw busy ?? new HttpError(502, 'scan_failed', 'No hay ningún modelo de IA configurado. Añade los artículos a mano.')
 }
