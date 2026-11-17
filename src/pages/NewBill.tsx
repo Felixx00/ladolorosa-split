@@ -68,7 +68,9 @@ export function NewBill() {
       const text =
         err instanceof ApiRequestError && err.code === 'not_configured'
           ? 'Scanning isn’t set up on this server. Enter the items by hand below.'
-          : 'Couldn’t read the bill. Enter the items by hand below, or try another photo.'
+          : err instanceof ApiRequestError && err.code === 'scan_failed'
+            ? err.message
+            : 'Couldn’t read the bill. Enter the items by hand below, or try another photo.'
       openEditor(EMPTY, null, { kind: 'warn', text })
     }
   }

@@ -37,6 +37,21 @@ describe('sanitizeScan', () => {
     })
   })
 
+  it('drops zero-priced note lines and strips leading dots', () => {
+    const r = sanitizeScan({
+      items: [
+        { name: 'Entrecot de vedella', quantity: 2, unit_price: 25.5, line_total: 51 },
+        { name: '... Poc fet', quantity: 2, unit_price: 0 },
+        { name: '... Punt', quantity: 1 },
+        { name: '... Salsa roquefort', quantity: 1, unit_price: 2, line_total: 2 },
+      ],
+    })
+    expect(r.items).toEqual([
+      { name: 'Entrecot de vedella', quantity: 2, unitPriceCents: 2550 },
+      { name: 'Salsa roquefort', quantity: 1, unitPriceCents: 200 },
+    ])
+  })
+
   it('derives the unit price from the line total', () => {
     const r = sanitizeScan({
       items: [
@@ -140,11 +155,24 @@ describe('scanBill', () => {
 
   it('maps upstream failures to 502 scan_failed', async () => {
     const failing = (async () => new Response('{"error":{"code":429}}', { status: 429 })) as unknown as typeof fetch
-    await expect(scanBill(input, { GEMINI_API_KEY: 'k' }, failing)).rejects.toMatchObject({ status: 502, code: 'scan_failed' })
+    await expect(scanBill(input, { GEMINI_API_KEY: 'k' }, failing, 0)).rejects.toMatchObject({ status: 502, code: 'scan_failed' })
     const offline = (async () => {
       throw new TypeError('fetch failed')
     }) as unknown as typeof fetch
     await expect(scanBill(input, { GEMINI_API_KEY: 'k' }, offline)).rejects.toMatchObject({ status: 502, code: 'scan_failed' })
+  })
+
+  it('moves to the next model, then retries, while models are busy', async () => {
+    const tried: string[] = []
+    const flaky = (async (_url: string, init: RequestInit) => {
+      tried.push(JSON.parse(String(init.body)).model)
+      // Busy for the whole first round (a, b), then "a" answers on the retry.
+      if (tried.length < 3) return new Response('{"error":{"code":"service_unavailable"}}', { status: 503 })
+      return new Response(JSON.stringify(interaction(JSON.stringify({ items: [{ name: 'Tea', quantity: 1, unit_price: 2 }] }))), { status: 200 })
+    }) as unknown as typeof fetch
+    const r = await scanBill(input, { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'a, b' }, flaky, 0)
+    expect(tried).toEqual(['a', 'b', 'a'])
+    expect(r.items).toEqual([{ name: 'Tea', quantity: 1, unitPriceCents: 200 }])
   })
 
   it('is not_configured without a key', async () => {

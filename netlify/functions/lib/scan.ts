@@ -10,6 +10,13 @@ import { LIMITS, requireObject } from './validate.ts'
  * gemini-3.8-flash: stable, free tier, image input, structured output.
  */
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
+/** Tried in order: the next one is used when a model is overloaded or out of quota. */
+export const DEFAULT_GEMINI_MODELS = [DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']
+/** The model answered "busy" (429/500/503), so trying another model makes sense. */
+class UpstreamBusy extends HttpError {}
+const MAX_ROUNDS = 4
+const RETRY_PAUSE_MS = 1500
+const RETRY_BUDGET_MS = 20_000
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 /** Opts into the `steps` response schema and the typed `response_format`. */
 export const GEMINI_API_REVISION = '2026-05-20'
@@ -127,7 +134,8 @@ export function sanitizeScan(raw: unknown): ScanResult {
     if (items.length >= LIMITS.maxItems) break
     if (typeof entry !== 'object' || entry === null) continue
     const e = entry as Record<string, unknown>
-    const name = cleanText(e.name, LIMITS.itemNameMax)
+    // Receipts print modifiers as "... Salsa roquefort": drop the leading dots.
+    const name = cleanText(e.name, LIMITS.itemNameMax)?.replace(/^[.…\s]+/, '')
     if (!name || NOT_AN_ITEM.test(name)) continue
 
     let quantity = toNumber(e.quantity)
@@ -148,7 +156,8 @@ export function sanitizeScan(raw: unknown): ScanResult {
     } else if (lineTotal !== null) {
       unitCents = Math.round(toCents(lineTotal) / quantity)
     }
-    if (unitCents === null) continue
+    // No price or a zero price: a kitchen note ("... Poc fet"), nothing to split.
+    if (unitCents === null || unitCents === 0) continue
     if (unitCents < 0) {
       // A discount line: fold it into extraCents instead of an item.
       discountCents += unitCents * quantity
@@ -251,7 +260,11 @@ async function callGemini(input: ScanInput, apiKey: string, model: string, fetch
     const msg =
       res.status === 429
         ? 'The free AI quota is used up for now. Try again in a minute or enter the items by hand.'
-        : `The AI service returned an error (HTTP ${res.status})`
+        : res.status === 503
+          ? 'The free AI service is overloaded right now. Try again in a moment or enter the items by hand.'
+          : `The AI service returned an error (HTTP ${res.status})`
+    // Overloaded or out of quota: another model may still answer.
+    if (res.status === 429 || res.status === 500 || res.status === 503) throw new UpstreamBusy(502, 'scan_failed', msg)
     throw new HttpError(502, 'scan_failed', msg)
   }
   let body: unknown
@@ -267,9 +280,35 @@ export async function scanBill(
   input: ScanInput,
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: FetchFn = fetch,
+  retryPauseMs: number = RETRY_PAUSE_MS,
 ): Promise<ScanResult> {
   const apiKey = env.GEMINI_API_KEY?.trim()
   if (!apiKey) throw notConfigured('Bill scanning is not configured (GEMINI_API_KEY is not set)')
-  const model = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL
-  return sanitizeScan(await callGemini(input, apiKey, model, fetchFn))
+  // GEMINI_MODEL may be one model or a comma-separated list, tried in order.
+  const configured = (env.GEMINI_MODEL ?? '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean)
+  const models = configured.length > 0 ? configured : DEFAULT_GEMINI_MODELS
+  // Free-tier models are often briefly overloaded: go through the list a few
+  // times with a short pause, while staying inside the function time limit.
+  const deadline = Date.now() + RETRY_BUDGET_MS
+  let busy: UpstreamBusy | undefined
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (round > 0) {
+      const pause = retryPauseMs * round
+      if (Date.now() + pause >= deadline) break
+      await new Promise((resolve) => setTimeout(resolve, pause))
+    }
+    for (const model of models) {
+      try {
+        return sanitizeScan(await callGemini(input, apiKey, model, fetchFn))
+      } catch (err) {
+        if (!(err instanceof UpstreamBusy)) throw err
+        busy = err
+      }
+      if (Date.now() >= deadline) break
+    }
+  }
+  throw busy ?? new HttpError(502, 'scan_failed', 'No AI model is configured')
 }
