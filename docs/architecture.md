@@ -1,0 +1,177 @@
+# Architecture
+
+## Overview
+
+```
+Phone browser (React SPA)
+        |  /api/*  (JSON, same origin)
+        v
+Netlify Function "api"  ->  lib/handler.ts
+        |                        |                 |
+        v                        v                 v
+   Store interface         Gemini (photo scan)   Import (AI agents)
+   |            |
+Supabase     Local file
+(production) (dev only)
+```
+
+- **Frontend:** Vite, React, TypeScript, Tailwind 4, react-router. Static
+  files on Netlify.
+- **API:** one Netlify Function. All routing and logic is a plain
+  `handleRequest(req, env) -> Response`, so the Vite dev server runs the same
+  code.
+- **Database:** Supabase Postgres, reached only from the function with the
+  service role key. Row Level Security is on with no policies, so the public
+  keys can read nothing.
+- **Bill reading:** Google Gemini free tier, or an external AI agent that
+  reads the photo itself and posts the items.
+
+Everything is chosen to stay on free tiers.
+
+## Data model
+
+Defined in `shared/types.ts`, stored by `supabase/schema.sql`.
+
+| Entity | Fields that matter |
+|---|---|
+| Bill | `title`, `currency`, `extraCents` (tax, tip, service; negative for a discount) |
+| Item | `name`, `quantity`, `unitPriceCents`, `position` |
+| Participant | `name` (unique per bill, case-insensitive) |
+| Claim | `itemId`, `participantId`, `numerator`, `denominator` |
+
+`BillState` is a bill with all its items, participants and claims; almost every
+endpoint returns it.
+
+## Splitting model
+
+Each person states **their own portion** of a line as a fraction of units:
+
+- `1/1`: one whole unit. `2/1`: two beers.
+- `1/4`: a plate shared between four.
+- `4/3`: one whole plus a third.
+
+One claim per (item, participant), stored in lowest terms, denominator up to 30.
+
+Why this model: with "2x Nachos" where one plate was shared by three and the
+other by four, three people say `1/3` and four say `1/4`. That adds up to 2 and
+nobody has to say which plate. Nobody's amount depends on what others enter.
+
+Portions on a line are **not forced to add up**. `computeSplit` reports each
+line as `exact`, `under` (someone has not entered theirs) or `over` (someone
+miscounted), and the UI shows it.
+
+### The maths (`shared/split.ts`)
+
+- Exact rational arithmetic with BigInt; integer cents out.
+- Per line, the total assigned is `price x claimed`, rounded to the cent
+  (exactly `price x quantity` when the line is exact). It is distributed among
+  the claimants by largest remainder, so the parts sum exactly and nobody is
+  more than one cent from their exact share.
+- Extras are spread in proportion to item value, with one extra bucket for
+  what is still unclaimed, again by largest remainder.
+- Invariant: `assignedCents + remainingCents = billTotalCents`. When every
+  line is exact, remaining is 0.
+- Bad data (unknown ids, zero or negative numbers, duplicates) is ignored, not
+  thrown on.
+
+## API
+
+All under `/api`, JSON, errors as `{ error, code }`.
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `POST /auth` | password | Returns a token (90 days) |
+| `GET /auth` | token | Checks a token |
+| `POST /bills` | token | Create a bill |
+| `GET /bills/:id` | link | Read the `BillState` |
+| `PATCH /bills/:id` | link | Change title or extras |
+| `PUT /bills/:id/items` | link | Replace the item list |
+| `POST /bills/:id/participants` | link | Join (returns the existing one if the name matches) |
+| `DELETE /bills/:id/participants/:pid` | link | Remove a person and their claims |
+| `PUT /bills/:id/participants/:pid/claims` | link | Replace all of that person's claims in one call |
+| `POST /scan` | token | Read a bill photo with Gemini |
+| `POST /import` | import key | Create a bill from JSON (for AI agents) |
+
+**Access model.** The shared password (`APP_PASSWORD`) gates only creating
+bills and scanning. For everything else, the bill id (a UUID in the link) is
+the access control: anyone with the link can view and edit that bill. This is
+deliberate, so friends only need the link.
+
+**Replacing items** drops claims whose portion no longer fits a lowered
+quantity; the editor warns before saving.
+
+Limits (`lib/validate.ts`): 200 items, 50 people, quantity 1 to 99, names up
+to 80 characters, request body up to 6 MB.
+
+## Storage
+
+`lib/store.ts` defines the `Store` interface; `lib/get-store.ts` picks one:
+
+- **`SupabaseStore`** when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set.
+- **`LocalFileStore`** (`.data/dev-db.json`) in development otherwise.
+- In production without Supabase the API answers 503 `not_configured`.
+
+Saving claims in Supabase is a delete followed by a bulk insert, not a
+transaction. If the insert fails the person has no claims and sees an error;
+saving again fixes it.
+
+## Frontend
+
+| Route | Page |
+|---|---|
+| `/` | Home: password, recent bills |
+| `/new` | New bill: scan, pick a photo, or type |
+| `/b/:id` | The bill: "Lo mío" (claiming) and "Resumen" |
+| `/b/:id/edit` | Edit items, title and extras |
+
+**Claiming is a local draft** (`src/bill/useDraft.ts`), kept in localStorage
+per (bill, participant). Tapping makes no requests; "Guardar" sends everything
+in one `PUT`. The bottom bar shows "Pagas X" live by running `computeSplit` on
+the server state with the draft substituted in.
+
+**Refresh policy** (`src/hooks/useBill.ts`): fetch on load, on focus or
+visibility (at most once per 5 s), and after saving. Only "Resumen" has a
+timer: every 20 s while visible, plus a manual "Actualizar". Server data never
+overwrites an unsaved draft.
+
+Browser storage keys: `billSplitter.token`, recent bills, "who am I" per
+bill, and `billSplitter.draft.<bill>.<participant>`.
+
+**Design system** (`src/index.css`, Tailwind `@theme`): cream page, cobalt for
+primary and "mine", terracotta for unclaimed, sage for covered, red for
+over-assigned. Fonts Newsreader (titles, amounts) and Figtree (UI). Each person
+has a stable coloured avatar (`src/people.ts`).
+
+## Bill scanning (`lib/scan.ts`)
+
+- The photo is downscaled in the browser (1600 px JPEG) and sent to Gemini's
+  Interactions API with a JSON schema.
+- Models are tried in order (`GEMINI_MODEL` may be a comma list); busy or
+  out-of-quota answers move to the next, for up to four rounds within about
+  20 seconds.
+- `sanitizeScan` turns the model output into items in cents. It drops
+  nameless, subtotal and zero-priced lines (kitchen notes), folds negative
+  lines into extras, and turns by-weight lines (`0,800 x 95,00 = 76,00`) into
+  one unit at the line total.
+
+## Import for AI agents (`lib/import.ts`)
+
+`POST /api/import` accepts a forgiving JSON bill in currency units with its own
+key (`IMPORT_API_KEY`, sent as `Authorization: Bearer`, `X-API-Key` or
+`Api-Key`). It runs the same sanitizer as the scan and returns the bill URL
+plus whether the items match the printed total. The agent's instructions are
+`public/llms.txt`, served at `/llms.txt`. Intended first user: Instinct over
+WhatsApp, which stores the key in its vault per domain.
+
+## Decisions and why
+
+| Decision | Reason |
+|---|---|
+| Web app, no native app | No app stores; a link is enough |
+| Netlify + Supabase + Gemini | All have free tiers that cover a group of friends |
+| One function with an internal router | One cold start, simple deploy, same code in dev |
+| Service role key on the server, no client Supabase | No access rules to get wrong; the link is the key |
+| Per-person portions instead of shared slots | No coordination, no "which plate", visible gaps |
+| Local draft and one save | Very few calls; works on poor restaurant signal |
+| Polling instead of Supabase realtime | Simpler; no client-side database access |
+| Spanish only | The users are one group of friends in Spain |

@@ -33,3 +33,6 @@ dist-ssr
 
 # Local dev database (LocalFileStore)
 .data
+
+# The owner's real bill photos, used for manual scan tests
+test_images

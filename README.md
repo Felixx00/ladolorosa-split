@@ -15,6 +15,17 @@ discounts.
 Creating bills and scanning photos need the shared app password. Anyone with a
 bill's link can view and edit that bill (the link contains an unguessable id).
 
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md): how the app works, the
+  splitting model, the API and why it is built this way.
+- [docs/status.md](docs/status.md): what is verified, what is not, and the
+  next steps.
+- [CLAUDE.md](CLAUDE.md): commands, layout and rules for working on the code
+  with Claude.
+- [public/llms.txt](public/llms.txt): instructions for an AI agent that
+  creates bills through the import endpoint.
+
 ## Run locally (no accounts needed)
 
 ```bash
@@ -29,8 +40,9 @@ and fill in `GEMINI_API_KEY`. Fill in the Supabase variables too to use the
 real database.
 
 ```bash
-npm test        # API and split tests
+npm test        # split maths, API, scan and import tests
 npm run build   # type-check everything and build the site
+npm run lint    # oxlint
 ```
 
 ## Put it online: checklist
@@ -58,7 +70,9 @@ npm run build   # type-check everything and build the site
    - `GEMINI_API_KEY`: from step 3
    - `APP_PASSWORD`: a password you share with your friends (changing it later
      logs everyone out)
-   - optional: `GEMINI_MODEL` to use a different Gemini model
+   - optional: `IMPORT_API_KEY` to let an AI agent create bills (see below)
+   - optional: `GEMINI_MODEL` to use different Gemini models (comma-separated,
+     tried in order)
 
    Then **Deploys > Trigger deploy > Deploy site** so the functions pick them up.
 7. **Test it.** Open your Netlify URL, log in with `APP_PASSWORD`, create a bill
@@ -94,3 +108,7 @@ and create the bill with `POST /api/import`. Instructions for the agent are in
   (or you did not redeploy after adding it).
 - Scanning says the quota is used up: the Gemini free tier has per-minute and
   per-day limits; wait a bit or type the items.
+- Scanning says the AI service is overloaded: the free Gemini models are busy.
+  Try again; it usually works on the second or third attempt.
+- A person's portion disappeared: someone edited the bill and lowered that
+  line's quantity below what they had saved. They need to enter it again.
