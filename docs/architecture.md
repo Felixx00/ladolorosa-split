@@ -124,6 +124,21 @@ saving again fixes it.
 | `/b/:id` | The bill: "Lo mío" (claiming) and "Resumen" |
 | `/b/:id/edit` | Edit items, title and extras |
 
+**What a person does on "Lo mío"** (`src/bill/ClaimsTab.tsx`), one card per
+bill line:
+
+- Whole units: "Lo tomé entero", or a +/- counter when the line has several.
+- Shared: "Compartido entre: 2 3 4 5 6 …" sets 1/N. If others already saved a
+  fraction on the line, a shortcut for it is offered.
+- Anything else: "Otra cantidad" (for example 2/3, or one whole plus a third).
+- "Quitar" clears the portion. A portion can never exceed the line's quantity.
+- Each card shows the others' saved portions and the line's state: "Falta ¼",
+  "Completo" or "Se ha asignado de más".
+- To enter portions for a friend: "Rellenar por otra persona".
+
+"Resumen" shows each person's total and lines, what is still to cover, and a
+warning block for over-assigned lines.
+
 **Claiming is a local draft** (`src/bill/useDraft.ts`), kept in localStorage
 per (bill, participant). Tapping makes no requests; "Guardar" sends everything
 in one `PUT`. The bottom bar shows "Pagas X" live by running `computeSplit` on
@@ -160,8 +175,30 @@ has a stable coloured avatar (`src/people.ts`).
 key (`IMPORT_API_KEY`, sent as `Authorization: Bearer`, `X-API-Key` or
 `Api-Key`). It runs the same sanitizer as the scan and returns the bill URL
 plus whether the items match the printed total. The agent's instructions are
-`public/llms.txt`, served at `/llms.txt`. Intended first user: Instinct over
-WhatsApp, which stores the key in its vault per domain.
+`public/llms.txt`, served at `/llms.txt`.
+
+### Instinct
+
+The intended first user is Instinct (instinct.com), the AI agent the owner
+talks to over WhatsApp. The planned flow:
+
+1. The owner sends Instinct a photo of the bill.
+2. Instinct reads the items itself and posts them to `/api/import`, following
+   `/llms.txt`.
+3. Instinct replies with the bill link, which the owner shares with the group.
+
+This avoids depending on Gemini's free tier, which is often overloaded.
+
+What is known about Instinct comes from Instinct's own answer to the owner,
+not from public documentation: it needs the JSON format and the URL; it sends
+a secure link to save the key in its vault, so the key never passes through
+the chat; and the key is tied to the domain it was saved for. That is why
+this can only be set up once the app has its final address. Whether Instinct
+remembers the instructions between conversations is unknown; if not, giving
+it the `/llms.txt` address again is enough.
+
+The endpoint does not push anything to Instinct, and Gemini scanning stays in
+the app as the other way in.
 
 ## Decisions and why
 
