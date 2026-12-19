@@ -1,0 +1,121 @@
+# Bill Splitter: create a bill from a receipt photo
+
+Bill Splitter is a small web app where friends split a restaurant bill. Each
+person opens the bill's link, adds their name and taps what they had.
+
+Your job as an AI agent: read the photo of a bill, send its lines to this
+app, and give the user the link to the new bill.
+
+## Endpoint
+
+POST /api/import on the same origin as this file
+(if this file is at https://example.netlify.app/llms.txt, the endpoint is
+https://example.netlify.app/api/import).
+
+Header: Content-Type: application/json
+
+## Authentication
+
+Send the API key the user saved for this site in ONE of these headers:
+
+    Authorization: Bearer <key>
+    X-API-Key: <key>
+    Api-Key: <key>
+
+Never ask the user to paste the key in a chat.
+
+## Request body (JSON)
+
+Amounts are numbers in normal currency units with a dot decimal (12.5 means
+12 euros 50 cents), NOT cents.
+
+    {
+      "title": "Cal Frare",
+      "currency": "EUR",
+      "items": [
+        { "name": "Canelons de la iaia", "quantity": 2, "unit_price": 12.5, "line_total": 25 },
+        { "name": "Aigua 1L", "quantity": 1, "unit_price": 3.2 },
+        { "name": "Llobarro a la planxa", "quantity": 1, "line_total": 76 }
+      ],
+      "extra": 0,
+      "total": 104.2
+    }
+
+Fields:
+- title: restaurant name. Optional (default: "Cuenta <date>").
+- currency: ISO 4217 code (EUR, USD, GBP...). Optional, default EUR.
+- items: required, at least one. Each item:
+  - name: text, as printed, short, no price in it.
+  - quantity: integer units on that line, as printed. Optional, default 1.
+  - unit_price: price of ONE unit.
+  - line_total: price printed for the whole line.
+  Send unit_price, line_total or both. With only line_total the server
+  divides it by quantity.
+- extra: optional, default 0. Tax, tip or service charge that is NOT already
+  included in the item prices, minus discounts.
+- total: optional. The grand total printed on the bill; used only as a check.
+
+## Extraction rules
+
+1. One entry per printed line that is something ordered (food, drinks, cover
+   charge...). Keep the quantity as printed.
+2. Weight-priced lines like "0.800 x 95.00 = 76.00": quantity 1 and the line
+   total as the price (line_total 76).
+3. unit_price is the price of ONE unit. If unsure, send line_total instead
+   and let the server divide.
+4. Skip subtotal, total, tax-summary (VAT/IVA breakdown), payment, cash and
+   change lines, and zero-priced kitchen notes ("... no salt", "Poc fet").
+5. When the bill says tax is included (common in Europe), extra is 0.
+6. A service charge or tip added on top of the items goes in extra.
+7. A discount goes in extra as a negative amount (or as an item with a
+   negative price; the server moves it into extra).
+8. total is the printed grand total (what was actually charged).
+
+## Response
+
+201 Created:
+
+    {
+      "id": "6f1c...-uuid",
+      "url": "https://example.netlify.app/b/6f1c...-uuid",
+      "title": "Cal Frare",
+      "currency": "EUR",
+      "itemCount": 3,
+      "itemsTotal": 104.2,
+      "extra": 0,
+      "billTotal": 104.2,
+      "printedTotal": 104.2,
+      "matchesPrintedTotal": true,
+      "droppedLines": 0
+    }
+
+- url: the link to share. Send it to the user.
+- billTotal = itemsTotal + extra, in currency units.
+- matchesPrintedTotal: true/false when you sent total (a few cents of rounding
+  are tolerated), null when you did not.
+- droppedLines: input lines the server ignored (no name, no price, zero-priced
+  notes, subtotal/total lines).
+
+Errors are JSON: { "error": "<message>", "code": "<code>" }.
+
+## What to do next
+
+- 201: reply to the user with the url.
+- If matchesPrintedTotal is false: also tell the user "the items add up to
+  <billTotal> but the bill says <printedTotal>; you can fix it with the edit
+  button in the app".
+- If droppedLines > 0 you may mention that some lines were skipped.
+- 401 (code "unauthorized"): tell the user the API key is wrong or missing.
+  Do not retry.
+- 400 (code "invalid"): read the error message, fix the JSON and retry once.
+- 503 (code "not_configured"): importing is not enabled on this site; tell
+  the user.
+- Other errors: tell the user it failed and they can create the bill in the
+  app by hand.
+
+## Example
+
+    curl -X POST https://example.netlify.app/api/import \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer YOUR_API_KEY" \
+      -d '{"title":"Cal Frare","currency":"EUR","items":[{"name":"Canelons de la iaia","quantity":2,"unit_price":12.5,"line_total":25},{"name":"Aigua 1L","quantity":1,"unit_price":3.2},{"name":"Llobarro a la planxa","quantity":1,"line_total":76}],"extra":0,"total":104.2}'

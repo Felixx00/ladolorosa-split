@@ -3,10 +3,11 @@
 import type {
   ApiError,
   BillState,
-  ClaimInput,
   CreateBillInput,
   ItemInput,
   Participant,
+  PortionInput,
+  SaveClaimsInput,
   ScanInput,
   ScanResult,
   UpdateBillInput,
@@ -110,9 +111,11 @@ export const api = {
   removeParticipant: (id: string, participantId: string) =>
     request<BillState>('DELETE', `${billPath(id)}/participants/${encodeURIComponent(participantId)}`),
 
-  addClaim: (id: string, claim: ClaimInput) => request<BillState>('POST', `${billPath(id)}/claims`, claim),
-
-  removeClaim: (id: string, claim: ClaimInput) => request<BillState>('DELETE', `${billPath(id)}/claims`, claim),
+  /** Replaces ALL of this participant's claims in one call (empty list clears them) */
+  saveClaims: (id: string, participantId: string, claims: PortionInput[]) =>
+    request<BillState>('PUT', `${billPath(id)}/participants/${encodeURIComponent(participantId)}/claims`, {
+      claims,
+    } satisfies SaveClaimsInput),
 
   scan: (input: ScanInput) => request<ScanResult>('POST', '/scan', input, { auth: true }),
 }

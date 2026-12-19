@@ -6,6 +6,8 @@ import type { BillEditorValues } from '../components/BillEditor'
 import { BillEditor } from '../components/BillEditor'
 import { ArrowLeftIcon } from '../components/Icons'
 import { btnGhost, btnPrimary, LoadingScreen, MessageScreen } from '../components/ui'
+import type { Frac } from '../fraction'
+import { frac } from '../fraction'
 
 export function EditBill() {
   const { id = '' } = useParams()
@@ -43,9 +45,9 @@ export function EditBill() {
     }
   }, [state])
 
-  const claimedUnits = useMemo(() => {
-    const map: Record<string, number[]> = {}
-    for (const c of state?.claims ?? []) (map[c.itemId] ??= []).push(c.unit)
+  const claimedPortions = useMemo(() => {
+    const map: Record<string, Frac[]> = {}
+    for (const c of state?.claims ?? []) (map[c.itemId] ??= []).push(frac(c.numerator, c.denominator))
     return map
   }, [state])
 
@@ -98,7 +100,7 @@ export function EditBill() {
           <p className="truncate text-sm text-ink-muted">{state.bill.title}</p>
         </div>
       </div>
-      <BillEditor initial={initial} claimedUnits={claimedUnits} submitLabel="Guardar cambios" busy={saving} error={saveError} onSubmit={save} />
+      <BillEditor initial={initial} claimedPortions={claimedPortions} submitLabel="Guardar cambios" busy={saving} error={saveError} onSubmit={save} />
       <Link
         to={`/b/${id}`}
         className="press inline-flex min-h-11 items-center self-center rounded-control px-4 font-semibold text-ink-soft hover:bg-sunken focus-visible:outline-2 focus-visible:outline-primary"

@@ -18,7 +18,7 @@ export interface Item {
   id: string
   billId: string
   name: string
-  /** Number of units on the bill line (integer >= 1). Each unit is a slot. */
+  /** Number of units on the bill line (integer >= 1). */
   quantity: number
   /** Price of ONE unit */
   unitPriceCents: number
@@ -33,16 +33,27 @@ export interface Participant {
 }
 
 /**
- * "participantId had (a share of) unit number `unit` of item `itemId`".
- * A unit is split equally among every participant that has a claim on it.
+ * "participantId consumed `numerator / denominator` UNITS of item `itemId`".
+ * Each person states their own portion, independently of everyone else:
+ * 1/1 = one whole unit, 2/1 = two units, 1/4 = a quarter of one unit
+ * (a plate shared by four), 4/3 = one whole unit plus a third of another.
+ * At most one claim per (item, participant). Stored in lowest terms.
+ * Nothing forces the portions on a line to add up to item.quantity:
+ * a line can be under-claimed (someone is missing) or over-claimed (someone
+ * miscounted); the split calculation reports both.
  */
 export interface Claim {
   id: string
   itemId: string
-  /** 0-based unit index, 0 <= unit < item.quantity */
-  unit: number
   participantId: string
+  /** Integer >= 1 */
+  numerator: number
+  /** Integer 1..MAX_DENOMINATOR */
+  denominator: number
 }
+
+/** Largest "shared between N" the app accepts. */
+export const MAX_DENOMINATOR = 30
 
 /** Everything about one bill. Returned by most API endpoints. */
 export interface BillState {
@@ -75,10 +86,19 @@ export interface UpdateBillInput {
   extraCents?: number
 }
 
-export interface ClaimInput {
+/** One line of a participant's selection: numerator/denominator units of itemId. */
+export interface PortionInput {
   itemId: string
-  unit: number
-  participantId: string
+  numerator: number
+  denominator: number
+}
+
+/**
+ * Body of PUT /api/bills/:id/participants/:participantId/claims.
+ * Replaces ALL claims of that participant in one call (empty list = clear).
+ */
+export interface SaveClaimsInput {
+  claims: PortionInput[]
 }
 
 export interface ScanInput {
@@ -108,11 +128,29 @@ export interface ApiError {
 export interface SplitLine {
   itemId: string
   itemName: string
-  unit: number
-  /** How many participants share this unit (>= 1) */
-  sharedBy: number
-  /** This participant's part of the unit price */
+  /** The participant's portion of this item, in units, lowest terms */
+  numerator: number
+  denominator: number
+  /** What that portion costs this participant */
   cents: number
+}
+
+/** Per bill line: how much of it has been claimed. */
+export interface ItemStatus {
+  itemId: string
+  itemName: string
+  quantity: number
+  /** Sum of all portions on this line, in units, lowest terms (0/1 if none) */
+  claimedNumerator: number
+  claimedDenominator: number
+  /** "exact": portions add up to quantity. "under": some left. "over": more claimed than exists. */
+  state: 'exact' | 'under' | 'over'
+  /** Sum of what participants pay for this line */
+  assignedCents: number
+  /** quantity * unitPriceCents - assignedCents. Positive when under, negative when over, 0 when exact. */
+  remainingCents: number
+  /** Who is on this line, in participant order */
+  participantIds: string[]
 }
 
 export interface ParticipantSplit {
@@ -127,16 +165,10 @@ export interface ParticipantSplit {
   totalCents: number
 }
 
-export interface UnclaimedUnit {
-  itemId: string
-  itemName: string
-  unit: number
-  cents: number
-}
-
 export interface SplitResult {
   participants: ParticipantSplit[]
-  unclaimed: UnclaimedUnit[]
+  /** One entry per bill line, in bill order */
+  items: ItemStatus[]
   /** Sum of quantity * unitPriceCents over all items */
   itemsTotalCents: number
   /** itemsTotalCents + bill.extraCents */

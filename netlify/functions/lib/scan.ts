@@ -98,7 +98,8 @@ function toNumber(value: unknown): number | null {
   if (typeof value === 'string') {
     // "12,50" / "1.234,50" / "€ 12.50"
     let s = value.replace(/[^\d.,-]/g, '')
-    if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.')
+    // "0,800" (a weight) is a decimal, not eight hundred.
+    if (/,\d{1,2}$/.test(s) || /^-?0,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.')
     else s = s.replace(/,/g, '')
     const n = Number.parseFloat(s)
     return Number.isFinite(n) ? n : null
@@ -111,6 +112,8 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 
 function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null
+  // Stripping control characters is the point here.
+  // oxlint-disable-next-line no-control-regex
   const s = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!/[\p{L}\p{N}]/u.test(s)) return null
   return [...s].slice(0, max).join('').trim() || null
@@ -126,26 +129,51 @@ function cleanCurrency(value: unknown): string | null {
 
 /** Turn raw model JSON (untrusted) into a ScanResult that passes API validation. */
 export function sanitizeScan(raw: unknown): ScanResult {
+  return sanitizeScanDetailed(raw).scan
+}
+
+/**
+ * sanitizeScan plus how many input lines were discarded (unreadable, zero-priced
+ * notes, subtotal/total lines, over the item limit). Negative lines folded into
+ * extraCents count as used, not dropped.
+ */
+export function sanitizeScanDetailed(raw: unknown): { scan: ScanResult; droppedLines: number } {
   const o = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
   const items: ItemInput[] = []
   let discountCents = 0
+  let droppedLines = 0
 
   for (const entry of Array.isArray(o.items) ? o.items : []) {
-    if (items.length >= LIMITS.maxItems) break
-    if (typeof entry !== 'object' || entry === null) continue
+    if (items.length >= LIMITS.maxItems || typeof entry !== 'object' || entry === null) {
+      droppedLines++
+      continue
+    }
     const e = entry as Record<string, unknown>
     // Receipts print modifiers as "... Salsa roquefort": drop the leading dots.
     const name = cleanText(e.name, LIMITS.itemNameMax)?.replace(/^[.…\s]+/, '')
-    if (!name || NOT_AN_ITEM.test(name)) continue
+    if (!name || NOT_AN_ITEM.test(name)) {
+      droppedLines++
+      continue
+    }
 
-    let quantity = toNumber(e.quantity)
-    quantity = quantity === null || quantity < 1 ? 1 : Math.round(quantity)
+    // In a quantity, a single separator is always a decimal mark ("1,250" kg), never thousands.
+    const rawQuantity =
+      typeof e.quantity === 'string' && /^\s*\d+[.,]\d+\s*$/.test(e.quantity)
+        ? Number(e.quantity.trim().replace(',', '.'))
+        : toNumber(e.quantity)
+    let quantity = rawQuantity === null || rawQuantity < 1 ? 1 : Math.round(rawQuantity)
     quantity = clamp(quantity, LIMITS.quantityMin, LIMITS.quantityMax)
 
     const unit = toNumber(e.unit_price ?? e.unitPrice)
     const lineTotal = toNumber(e.line_total ?? e.lineTotal)
+    // Sold by weight ("0.800 x 95.00 = 76.00"): one unit that costs the line total.
+    const byWeight = rawQuantity !== null && rawQuantity > 0 && Math.abs(rawQuantity - Math.round(rawQuantity)) > 0.001
     let unitCents: number | null = null
-    if (lineTotal !== null && lineTotal !== 0 && (unit === null || unit === 0)) {
+    if (byWeight) {
+      quantity = 1
+      if (lineTotal !== null && lineTotal !== 0) unitCents = toCents(lineTotal)
+      else if (unit !== null) unitCents = Math.round(toCents(unit) * rawQuantity)
+    } else if (lineTotal !== null && lineTotal !== 0 && (unit === null || unit === 0)) {
       unitCents = Math.round(toCents(lineTotal) / quantity)
     } else if (unit !== null) {
       unitCents = toCents(unit)
@@ -157,7 +185,10 @@ export function sanitizeScan(raw: unknown): ScanResult {
       unitCents = Math.round(toCents(lineTotal) / quantity)
     }
     // No price or a zero price: a kitchen note ("... Poc fet"), nothing to split.
-    if (unitCents === null || unitCents === 0) continue
+    if (unitCents === null || unitCents === 0) {
+      droppedLines++
+      continue
+    }
     if (unitCents < 0) {
       // A discount line: fold it into extraCents instead of an item.
       discountCents += unitCents * quantity
@@ -172,13 +203,14 @@ export function sanitizeScan(raw: unknown): ScanResult {
   const total = toNumber(o.total ?? o.totalCents)
   const totalCents = total !== null && total > 0 && toCents(total) <= LIMITS.unitPriceMax * 10 ? toCents(total) : null
 
-  return {
+  const scan: ScanResult = {
     title: cleanText(o.title, LIMITS.titleMax),
     currency: cleanCurrency(o.currency),
     items,
     extraCents,
     totalCents,
   }
+  return { scan, droppedLines }
 }
 
 /** Parse model text that should be JSON (tolerates ```json fences). */

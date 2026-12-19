@@ -6,11 +6,13 @@ interface Props {
   title: string
   subtitle?: string
   onClose: () => void
+  /** Hide the "Listo" button when the content has its own way out */
+  hideDone?: boolean
   children: ReactNode
 }
 
 /** Modal panel that slides up from the bottom of the screen. */
-export function BottomSheet({ open, title, subtitle, onClose, children }: Props) {
+export function BottomSheet({ open, title, subtitle, onClose, hideDone = false, children }: Props) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   // Keep the latest onClose without re-running the open/close effect on every render
@@ -57,6 +59,7 @@ export function BottomSheet({ open, title, subtitle, onClose, children }: Props)
             </h2>
             {subtitle && <p className="money mt-0.5 text-sm text-ink-muted">{subtitle}</p>}
           </div>
+          {!hideDone && (
           <button
             type="button"
             onClick={onClose}
@@ -64,6 +67,7 @@ export function BottomSheet({ open, title, subtitle, onClose, children }: Props)
           >
             Listo
           </button>
+          )}
         </div>
         <div className="overscroll-contain overflow-y-auto px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>

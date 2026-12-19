@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Bill, BillState, Claim, ClaimInput, Item, ItemInput, Participant, UpdateBillInput } from '../../../shared/types.ts'
-import { sameName, type Store } from './store.ts'
+import type { Bill, BillState, Claim, Item, ItemInput, Participant, PortionInput, UpdateBillInput } from '../../../shared/types.ts'
+import { portionFits, sameName, sortClaims, type Store } from './store.ts'
 import type { NormalizedCreateBill } from './validate.ts'
 
 interface BillRow {
@@ -27,13 +27,15 @@ interface ParticipantRow {
 interface ClaimRow {
   id: string
   item_id: string
-  unit: number
   participant_id: string
+  numerator: number
+  denominator: number
 }
 
 const BILL_COLS = 'id,title,currency,extra_cents,created_at'
 const ITEM_COLS = 'id,bill_id,name,quantity,unit_price_cents,position'
 const PARTICIPANT_COLS = 'id,bill_id,name'
+const CLAIM_COLS = 'id,item_id,participant_id,numerator,denominator'
 
 const toBill = (r: BillRow): Bill => ({
   id: r.id,
@@ -54,8 +56,9 @@ const toParticipant = (r: ParticipantRow): Participant => ({ id: r.id, billId: r
 const toClaim = (r: ClaimRow): Claim => ({
   id: r.id,
   itemId: r.item_id,
-  unit: Number(r.unit),
   participantId: r.participant_id,
+  numerator: Number(r.numerator),
+  denominator: Number(r.denominator),
 })
 
 interface PgError {
@@ -97,18 +100,20 @@ export class SupabaseStore implements Store {
       this.db.from('participants').select(PARTICIPANT_COLS).eq('bill_id', billId).order('created_at').order('id'),
       this.db
         .from('claims')
-        .select('id,item_id,unit,participant_id,items!inner(bill_id)')
-        .eq('items.bill_id', billId)
-        .order('created_at')
-        .order('id'),
+        .select(`${CLAIM_COLS},items!inner(bill_id)`)
+        .eq('items.bill_id', billId),
     ])
     const billRow = check(bill, 'get bill') as BillRow | null
     if (!billRow) return null
+    const itemList = (check(items, 'get items') as ItemRow[]).map(toItem)
+    const participantList = (check(participants, 'get participants') as ParticipantRow[]).map(toParticipant)
+    const claimList = (check(claims, 'get claims') as unknown as ClaimRow[]).map(toClaim)
     return {
       bill: toBill(billRow),
-      items: (check(items, 'get items') as ItemRow[]).map(toItem),
-      participants: (check(participants, 'get participants') as ParticipantRow[]).map(toParticipant),
-      claims: (check(claims, 'get claims') as unknown as ClaimRow[]).map(toClaim),
+      items: itemList,
+      participants: participantList,
+      // Sorted here: PostgREST cannot order by the embedded item / participant.
+      claims: sortClaims(itemList, participantList, claimList),
     }
   }
 
@@ -178,16 +183,24 @@ export class SupabaseStore implements Store {
     if (rows.length > 0) {
       check(await this.db.from('items').upsert(rows, { onConflict: 'id' }), 'upsert items')
     }
-    // Drop claims on units that no longer exist.
-    const shrunk = rows.filter((r) => {
-      const before = existingQty.get(r.id)
-      return before !== undefined && r.quantity < before
-    })
-    await Promise.all(
-      shrunk.map(async (r) =>
-        check(await this.db.from('claims').delete().eq('item_id', r.id).gte('unit', r.quantity), 'trim claims'),
-      ),
+    // Drop claims whose portion no longer fits the (smaller) quantity.
+    // PostgREST cannot compare two columns, so: one select, filter here, one delete.
+    const newQty = new Map(
+      rows.filter((r) => (existingQty.get(r.id) ?? 0) > r.quantity).map((r) => [r.id, r.quantity]),
     )
+    if (newQty.size > 0) {
+      const onShrunk = check(
+        await this.db.from('claims').select(CLAIM_COLS).in('item_id', [...newQty.keys()]),
+        'list claims to trim',
+      ) as ClaimRow[]
+      const tooBig = onShrunk
+        .map(toClaim)
+        .filter((c) => !portionFits(c, newQty.get(c.itemId)!))
+        .map((c) => c.id)
+      if (tooBig.length > 0) {
+        check(await this.db.from('claims').delete().in('id', tooBig), 'trim claims')
+      }
+    }
     return this.getState(billId)
   }
 
@@ -228,30 +241,30 @@ export class SupabaseStore implements Store {
     return this.getState(billId)
   }
 
-  async addClaim(billId: string, claim: ClaimInput): Promise<BillState | null> {
-    check(
-      await this.db
-        .from('claims')
-        .upsert(
-          { item_id: claim.itemId, unit: claim.unit, participant_id: claim.participantId },
-          { onConflict: 'item_id,unit,participant_id', ignoreDuplicates: true },
-        ),
-      'add claim',
-    )
-    return this.getState(billId)
-  }
-
-  async removeClaim(billId: string, claim: ClaimInput): Promise<BillState | null> {
-    // The handler has already checked that the item belongs to billId.
-    check(
-      await this.db
-        .from('claims')
-        .delete()
-        .eq('item_id', claim.itemId)
-        .eq('unit', claim.unit)
-        .eq('participant_id', claim.participantId),
-      'remove claim',
-    )
+  /**
+   * Two round trips (delete, then one bulk insert) plus the final getState
+   * (four parallel selects).
+   * Not a transaction: if the insert fails, the participant is left with no
+   * claims and the request answers 500; saving again fixes it. A participant
+   * belongs to one bill, so deleting by participant_id only touches this bill.
+   */
+  async setParticipantClaims(
+    billId: string,
+    participantId: string,
+    portions: PortionInput[],
+  ): Promise<BillState | null> {
+    // No separate bill lookup: the handler has just loaded the bill and found
+    // the participant in it; getState below still answers null if it vanished.
+    check(await this.db.from('claims').delete().eq('participant_id', participantId), 'clear claims')
+    if (portions.length > 0) {
+      const rows = portions.map((p) => ({
+        item_id: p.itemId,
+        participant_id: participantId,
+        numerator: p.numerator,
+        denominator: p.denominator,
+      }))
+      check(await this.db.from('claims').insert(rows), 'save claims')
+    }
     return this.getState(billId)
   }
 

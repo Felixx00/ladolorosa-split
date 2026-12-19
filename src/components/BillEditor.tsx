@@ -1,6 +1,8 @@
 import type { FormEvent } from 'react'
 import { useId, useMemo, useState } from 'react'
 import type { ItemInput } from '../../shared/types'
+import type { Frac } from '../fraction'
+import { cmp, whole } from '../fraction'
 import { centsToInput, DEFAULT_CURRENCIES, formatMoney, parseMoney } from '../money'
 import { AlertIcon, MinusIcon, PlusIcon, TrashIcon } from './Icons'
 import { btnPrimary, inputBase, labelBase, Spinner } from './ui'
@@ -16,8 +18,8 @@ interface Props {
   initial: BillEditorValues
   /** Grand total printed on the bill (from a scan), used as a sanity check */
   scanTotalCents?: number | null
-  /** itemId -> unit indexes that somebody has claimed (edit mode only) */
-  claimedUnits?: Record<string, number[]>
+  /** itemId -> the portions people have saved on that line (edit mode only) */
+  claimedPortions?: Record<string, Frac[]>
   submitLabel: string
   busy: boolean
   error?: string | null
@@ -57,7 +59,7 @@ const stepBtn =
  * Title, item rows, extras and currency, with a live total.
  * Used by the "new bill" screen and the "edit bill" screen.
  */
-export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel, busy, error, onSubmit }: Props) {
+export function BillEditor({ initial, scanTotalCents, claimedPortions, submitLabel, busy, error, onSubmit }: Props) {
   const uid = useId()
   const [title, setTitle] = useState(initial.title)
   const [currency, setCurrency] = useState(initial.currency || 'EUR')
@@ -102,11 +104,11 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
     const next = Math.max(1, Math.min(99, row.quantity + delta))
     if (next === row.quantity) return
     if (delta < 0 && row.id) {
-      const lost = (claimedUnits?.[row.id] ?? []).filter((u) => u >= next)
+      const tooBig = (claimedPortions?.[row.id] ?? []).some((f) => cmp(f, whole(next)) > 0)
       if (
-        lost.length > 0 &&
+        tooBig &&
         !window.confirm(
-          `Alguien ya ha marcado ${row.name ? `«${row.name}»` : 'este artículo'}. Si bajas la cantidad a ${next}, se quitará lo marcado en la unidad que sobra. ¿Continuar?`,
+          `Alguien ha marcado más de ${next} de ${row.name ? `«${row.name}»` : 'este artículo'}. Si bajas la cantidad, tendrá que revisar lo suyo. ¿Continuar?`,
         )
       ) {
         return
@@ -116,7 +118,7 @@ export function BillEditor({ initial, scanTotalCents, claimedUnits, submitLabel,
   }
 
   function removeRow(row: Row) {
-    if (row.id && (claimedUnits?.[row.id]?.length ?? 0) > 0) {
+    if (row.id && (claimedPortions?.[row.id]?.length ?? 0) > 0) {
       if (!window.confirm(`Ya hay gente que ha marcado ${row.name ? `«${row.name}»` : 'este artículo'}. ¿Quitarlo junto con lo que han marcado?`)) return
     }
     setRows((rs) => {

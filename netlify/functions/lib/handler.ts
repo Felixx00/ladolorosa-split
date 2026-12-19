@@ -1,7 +1,8 @@
-import type { BillState, ClaimInput } from '../../../shared/types.ts'
+import type { BillState, PortionInput } from '../../../shared/types.ts'
 import { checkPassword, getAppPassword, issueToken, requireAuth } from './auth.ts'
 import { HttpError, errorResponse, invalid, json, notFound, unauthorized } from './errors.ts'
 import { getStore } from './get-store.ts'
+import { importBill } from './import.ts'
 import { scanBill, validateScanInput } from './scan.ts'
 import type { Store } from './store.ts'
 import * as v from './validate.ts'
@@ -56,13 +57,17 @@ function found(state: BillState | null): BillState {
   return state
 }
 
-function checkClaimTarget(state: BillState, claim: ClaimInput): void {
-  const item = state.items.find((i) => i.id === claim.itemId)
-  if (!item) throw invalid('El artículo no pertenece a esta cuenta')
-  if (!state.participants.some((p) => p.id === claim.participantId)) {
-    throw invalid('La persona no pertenece a esta cuenta')
-  }
-  if (claim.unit >= item.quantity) throw invalid(`unit debe estar entre 0 y ${item.quantity - 1}`)
+/** Every portion must be on an item of this bill and fit in its quantity. */
+function checkPortions(state: BillState, portions: PortionInput[]): void {
+  const items = new Map(state.items.map((i) => [i.id, i]))
+  portions.forEach((p, i) => {
+    const item = items.get(p.itemId)
+    if (!item) throw invalid(`claims[${i}]: el artículo no pertenece a esta cuenta`)
+    if (p.numerator > item.quantity * p.denominator) {
+      const portion = p.denominator === 1 ? `${p.numerator}` : `${p.numerator}/${p.denominator}`
+      throw invalid(`claims[${i}]: ${portion} es más de lo que hay de «${item.name}» (${item.quantity})`)
+    }
+  })
 }
 
 // ---------- Routes ----------
@@ -145,23 +150,26 @@ route('/api/bills/:id/participants/:id', {
   },
 })
 
-route('/api/bills/:id/claims', {
-  POST: async (ctx) => {
+// A person saves their whole selection in one call: replaces all their claims.
+route('/api/bills/:id/participants/:id/claims', {
+  PUT: async (ctx) => {
     const id = billId(ctx)
-    const claim = v.claimInput(await readJson(ctx.req))
-    const store = await getStore(ctx.env)
-    checkClaimTarget(await loadState(store, id), claim)
-    return json(found(await store.addClaim(id, claim)))
-  },
-  DELETE: async (ctx) => {
-    const id = billId(ctx)
-    const claim = v.claimInput(await readJson(ctx.req))
+    const rawParticipantId = ctx.params[1]
+    const portions = v.saveClaimsInput(await readJson(ctx.req))
     const store = await getStore(ctx.env)
     const state = await loadState(store, id)
-    // Idempotent: removing a claim that cannot exist is a no-op.
-    if (!state.items.some((i) => i.id === claim.itemId)) return json(state)
-    return json(found(await store.removeClaim(id, claim)))
+    const participantId = v.isUuid(rawParticipantId) ? rawParticipantId.toLowerCase() : null
+    if (!participantId || !state.participants.some((p) => p.id === participantId)) {
+      throw invalid('La persona no pertenece a esta cuenta')
+    }
+    checkPortions(state, portions)
+    return json(found(await store.setParticipantClaims(id, participantId, portions)))
   },
+})
+
+// For external AI agents (see public/llms.txt): own API key, English messages.
+route('/api/import', {
+  POST: async ({ req, env }) => json(await importBill(req, env), 201),
 })
 
 route('/api/scan', {

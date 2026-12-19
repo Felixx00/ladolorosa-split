@@ -1,4 +1,5 @@
-import type { ClaimInput, CreateBillInput, ItemInput, UpdateBillInput } from '../../../shared/types.ts'
+import { MAX_DENOMINATOR } from '../../../shared/types.ts'
+import type { CreateBillInput, ItemInput, PortionInput, UpdateBillInput } from '../../../shared/types.ts'
 import { invalid } from './errors.ts'
 
 export const LIMITS = {
@@ -122,14 +123,31 @@ export function participantName(body: unknown): string {
   return text(o.name, 'name', LIMITS.participantNameMax)
 }
 
-/** Shape-only validation; the handler checks ids and unit against the bill. */
-export function claimInput(body: unknown): ClaimInput {
+function gcd(a: number, b: number): number {
+  while (b !== 0) [a, b] = [b, a % b]
+  return a
+}
+
+/**
+ * Shape-only validation of a participant's selection (SaveClaimsInput):
+ * itemId is a UUID and appears once, numerator >= 1, denominator
+ * 1..MAX_DENOMINATOR. Portions come back in lowest terms. The handler checks
+ * the items against the bill and each portion against the item's quantity.
+ */
+export function saveClaimsInput(body: unknown): PortionInput[] {
   const o = requireObject(body)
-  if (!isUuid(o.itemId)) throw invalid('itemId: debe ser un UUID')
-  if (!isUuid(o.participantId)) throw invalid('participantId: debe ser un UUID')
-  return {
-    itemId: o.itemId.toLowerCase(),
-    participantId: o.participantId.toLowerCase(),
-    unit: int(o.unit, 'unit', 0, LIMITS.quantityMax - 1),
-  }
+  if (!Array.isArray(o.claims)) throw invalid('claims: debe ser una lista')
+  if (o.claims.length > LIMITS.maxItems) throw invalid(`claims: máximo ${LIMITS.maxItems} elementos`)
+  const seen = new Set<string>()
+  return o.claims.map((value: unknown, i: number): PortionInput => {
+    const c = requireObject(value, `claims[${i}]`)
+    if (!isUuid(c.itemId)) throw invalid(`claims[${i}].itemId: debe ser un UUID`)
+    const itemId = c.itemId.toLowerCase()
+    if (seen.has(itemId)) throw invalid(`claims[${i}]: el artículo aparece dos veces`)
+    seen.add(itemId)
+    const numerator = int(c.numerator, `claims[${i}].numerator`, 1, LIMITS.quantityMax * MAX_DENOMINATOR)
+    const denominator = int(c.denominator, `claims[${i}].denominator`, 1, MAX_DENOMINATOR)
+    const g = gcd(numerator, denominator)
+    return { itemId, numerator: numerator / g, denominator: denominator / g }
+  })
 }

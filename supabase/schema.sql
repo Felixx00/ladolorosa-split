@@ -32,13 +32,18 @@ create table if not exists public.participants (
   created_at timestamptz not null default now()
 );
 
+-- "participant consumed numerator/denominator units of item" (1/1 = one
+-- whole unit, 1/4 = a quarter of a shared plate, 4/3 = one and a third).
+-- One row per (item, participant), stored in lowest terms by the API.
+-- denominator max = MAX_DENOMINATOR in shared/types.ts.
 create table if not exists public.claims (
   id             uuid primary key default gen_random_uuid(),
   item_id        uuid not null references public.items (id) on delete cascade,
   participant_id uuid not null references public.participants (id) on delete cascade,
-  unit           integer not null check (unit >= 0 and unit < 99),
+  numerator      integer not null check (numerator >= 1),
+  denominator    integer not null check (denominator between 1 and 30),
   created_at     timestamptz not null default now(),
-  constraint claims_item_unit_participant_key unique (item_id, unit, participant_id)
+  constraint claims_item_participant_key unique (item_id, participant_id)
 );
 
 -- Lookups by bill, and cascades on delete.

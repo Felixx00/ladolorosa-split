@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HttpError } from './errors.ts'
-import { GEMINI_ENDPOINT, interactionText, parseModelJson, sanitizeScan, scanBill } from './scan.ts'
+import { GEMINI_ENDPOINT, interactionText, parseModelJson, sanitizeScan, sanitizeScanDetailed, scanBill } from './scan.ts'
 
 /** A response shaped like the Interactions API (Api-Revision 2026-05-20). */
 function interaction(text: string, status = 'completed') {
@@ -14,6 +14,38 @@ function interaction(text: string, status = 'completed') {
 }
 
 describe('sanitizeScan', () => {
+  it('reads "0,800" as a decimal and counts dropped lines', () => {
+    const r = sanitizeScanDetailed({
+      items: [
+        { name: 'Llobarro', quantity: '0,800', line_total: '76,00' },
+        { name: 'Total', unit_price: 76 },
+        { name: 'Descompte', unit_price: -5 },
+        null,
+      ],
+    })
+    expect(r.scan.items).toEqual([{ name: 'Llobarro', quantity: 1, unitPriceCents: 7600 }])
+    expect(r.scan.extraCents).toBe(-500)
+    expect(r.droppedLines).toBe(2)
+  })
+
+  it('treats a by-weight line as one unit at the line total', () => {
+    const r = sanitizeScan({
+      items: [
+        // printed "0.800 x 95.00 = 76.00", sent exactly as printed
+        { name: 'Txuleta', quantity: 0.8, unit_price: 95, line_total: 76 },
+        // no line total: weight times the price per kilo
+        { name: 'Rodaballo', quantity: '1,250', unit_price: 60 },
+        // whole quantities are untouched
+        { name: 'Agua', quantity: 7, unit_price: 2.2, line_total: 15.4 },
+      ],
+    })
+    expect(r.items).toEqual([
+      { name: 'Txuleta', quantity: 1, unitPriceCents: 7600 },
+      { name: 'Rodaballo', quantity: 1, unitPriceCents: 7500 },
+      { name: 'Agua', quantity: 7, unitPriceCents: 220 },
+    ])
+  })
+
   it('converts a clean model answer to cents', () => {
     const r = sanitizeScan({
       title: 'Bar Pepe',

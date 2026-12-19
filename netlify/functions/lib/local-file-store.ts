@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { Bill, BillState, Claim, ClaimInput, Item, ItemInput, Participant, UpdateBillInput } from '../../../shared/types.ts'
-import { sameName, type Store } from './store.ts'
+import type { Bill, BillState, Claim, Item, ItemInput, Participant, PortionInput, UpdateBillInput } from '../../../shared/types.ts'
+import { portionFits, sameName, sortClaims, type Store } from './store.ts'
 import type { NormalizedCreateBill } from './validate.ts'
 
 interface Db {
@@ -13,6 +13,17 @@ interface Db {
 }
 
 const emptyDb = (): Db => ({ bills: [], items: [], participants: [], claims: [] })
+
+/**
+ * Claims written before the portion model had `unit` instead of
+ * numerator/denominator. Drop anything that is not a valid portion so an old
+ * .data/dev-db.json still loads.
+ */
+function isPortionClaim(c: unknown): c is Claim {
+  if (typeof c !== 'object' || c === null) return false
+  const { numerator, denominator } = c as Partial<Claim>
+  return Number.isInteger(numerator) && Number.isInteger(denominator) && numerator! >= 1 && denominator! >= 1
+}
 
 /**
  * Development-only store: a single JSON file. Every operation reads the file,
@@ -30,7 +41,9 @@ export class LocalFileStore implements Store {
   private async load(): Promise<Db> {
     try {
       const raw = await readFile(this.path, 'utf8')
-      return { ...emptyDb(), ...(JSON.parse(raw) as Partial<Db>) }
+      const db = { ...emptyDb(), ...(JSON.parse(raw) as Partial<Db>) }
+      db.claims = Array.isArray(db.claims) ? db.claims.filter(isPortionClaim) : []
+      return db
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyDb()
       throw err
@@ -61,11 +74,13 @@ export class LocalFileStore implements Store {
     if (!bill) return null
     const items = db.items.filter((i) => i.billId === billId).sort((a, b) => a.position - b.position)
     const itemIds = new Set(items.map((i) => i.id))
+    const participants = db.participants.filter((p) => p.billId === billId)
+    const claims = db.claims.filter((c) => itemIds.has(c.itemId)).map((c) => ({ ...c }))
     return {
       bill: { ...bill },
       items: items.map((i) => ({ ...i })),
-      participants: db.participants.filter((p) => p.billId === billId).map((p) => ({ ...p })),
-      claims: db.claims.filter((c) => itemIds.has(c.itemId)).map((c) => ({ ...c })),
+      participants: participants.map((p) => ({ ...p })),
+      claims: sortClaims(items, participants, claims),
     }
   }
 
@@ -138,7 +153,7 @@ export class LocalFileStore implements Store {
       db.claims = db.claims.filter((c) => {
         if (removed.has(c.itemId)) return false
         const item = kept.get(c.itemId)
-        return !item || c.unit < item.quantity
+        return !item || portionFits(c, item.quantity)
       })
       return { result: LocalFileStore.state(db, billId), save: true }
     })
@@ -167,32 +182,21 @@ export class LocalFileStore implements Store {
     })
   }
 
-  addClaim(billId: string, claim: ClaimInput): Promise<BillState | null> {
+  setParticipantClaims(billId: string, participantId: string, portions: PortionInput[]): Promise<BillState | null> {
     return this.run((db) => {
       if (!db.bills.some((b) => b.id === billId)) return { result: null, save: false }
-      const exists = db.claims.some(
-        (c) => c.itemId === claim.itemId && c.unit === claim.unit && c.participantId === claim.participantId,
-      )
-      if (!exists) db.claims.push({ id: randomUUID(), ...claim })
-      return { result: LocalFileStore.state(db, billId), save: !exists }
-    })
-  }
-
-  removeClaim(billId: string, claim: ClaimInput): Promise<BillState | null> {
-    return this.run((db) => {
-      if (!db.bills.some((b) => b.id === billId)) return { result: null, save: false }
-      const before = db.claims.length
-      const itemIds = new Set(db.items.filter((i) => i.billId === billId).map((i) => i.id))
-      db.claims = db.claims.filter(
-        (c) =>
-          !(
-            itemIds.has(c.itemId) &&
-            c.itemId === claim.itemId &&
-            c.unit === claim.unit &&
-            c.participantId === claim.participantId
-          ),
-      )
-      return { result: LocalFileStore.state(db, billId), save: db.claims.length !== before }
+      db.claims = db.claims
+        .filter((c) => c.participantId !== participantId)
+        .concat(
+          portions.map((p) => ({
+            id: randomUUID(),
+            itemId: p.itemId,
+            participantId,
+            numerator: p.numerator,
+            denominator: p.denominator,
+          })),
+        )
+      return { result: LocalFileStore.state(db, billId), save: true }
     })
   }
 

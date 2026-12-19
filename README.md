@@ -2,8 +2,10 @@
 
 A small free web app to split a restaurant bill between friends. One person
 takes a photo of the bill (an AI reads the items) or types the items, then
-shares the link. Everyone opens it, adds their name and taps what they had;
-the app works out who owes what, including tax, tip and discounts.
+shares the link. Everyone opens it, adds their name and marks what they had
+(a whole item, or their part of a shared one, like 1/4 of a plate) and saves
+it in one go; the app works out who owes what, including tax, tip and
+discounts.
 
 - Frontend: Vite + React + TypeScript + Tailwind (`src/`)
 - API: one Netlify Function (`netlify/functions/api.mts`, routes under `/api/*`)
@@ -60,13 +62,31 @@ npm run build   # type-check everything and build the site
 
    Then **Deploys > Trigger deploy > Deploy site** so the functions pick them up.
 7. **Test it.** Open your Netlify URL, log in with `APP_PASSWORD`, create a bill
-   (try a photo), open the share link on your phone, add a name and claim an
-   item. In Supabase, **Table Editor** should show rows in `bills`, `items`,
+   (try a photo), open the share link on your phone, add a name, mark what you
+   had and save. In Supabase, **Table Editor** should show rows in `bills`, `items`,
    `participants` and `claims`.
 
 A scheduled function (`keep-alive`) queries the database once a day so the free
 Supabase project is not paused for inactivity. You can run it by hand from
 **Netlify > Logs & metrics > Functions > keep-alive > Run now**.
+
+## Create bills from an AI agent (Instinct)
+
+An AI agent (for example Instinct over WhatsApp) can read a bill photo itself
+and create the bill with `POST /api/import`. Instructions for the agent are in
+`public/llms.txt`, served at `https://<your-site>/llms.txt`.
+
+1. Generate a key:
+   `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"`
+2. In Netlify, add the environment variable `IMPORT_API_KEY` with that key
+   (scope **Functions**) and redeploy. Without it the endpoint answers
+   `not_configured`. It is separate from `APP_PASSWORD`.
+3. Give the agent the URL `https://<your-site>/llms.txt` and ask it to follow it.
+4. Save the key in the agent's vault for your site's domain (never paste it in
+   the chat). The agent sends it as `Authorization: Bearer <key>`,
+   `X-API-Key: <key>` or `Api-Key: <key>`.
+5. Test it with the curl example at the end of `llms.txt` (replace the domain
+   and `YOUR_API_KEY`). The answer contains the `url` of the new bill.
 
 ## Troubleshooting
 

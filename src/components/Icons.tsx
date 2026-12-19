@@ -99,6 +99,18 @@ export const AlertIcon = (p: IconProps) => (
   </Svg>
 )
 
+export const CloseIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Svg>
+)
+
+export const RefreshIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4" />
+  </Svg>
+)
+
 export const ChevronRightIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M9 6l6 6-6 6" />

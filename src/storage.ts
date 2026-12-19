@@ -50,3 +50,33 @@ export function getMyParticipantId(billId: string): string | null {
 export function setMyParticipantId(billId: string, participantId: string | null): void {
   write(ME_PREFIX + billId, participantId)
 }
+
+// ---------- Unsaved "Lo mío" drafts, per (bill, participant) ----------
+
+const DRAFT_PREFIX = 'billSplitter.draft.'
+
+/** itemId -> [numerator, denominator] */
+export type StoredDraft = Record<string, [number, number]>
+
+const draftKey = (billId: string, participantId: string) => `${DRAFT_PREFIX}${billId}.${participantId}`
+
+export function getDraft(billId: string, participantId: string): StoredDraft | null {
+  try {
+    const parsed: unknown = JSON.parse(read(draftKey(billId, participantId)) ?? 'null')
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const out: StoredDraft = {}
+    for (const [itemId, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v) && v.length === 2 && v.every((x) => Number.isSafeInteger(x) && (x as number) >= 0)) {
+        out[itemId] = [v[0] as number, v[1] as number]
+      }
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+/** Pass null to forget the draft (saved or discarded) */
+export function setDraft(billId: string, participantId: string, draft: StoredDraft | null): void {
+  write(draftKey(billId, participantId), draft === null ? null : JSON.stringify(draft))
+}

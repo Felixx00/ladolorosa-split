@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { BillState, Participant } from '../../../shared/types.ts'
+import type { BillState, Claim, Participant } from '../../../shared/types.ts'
 import { issueToken, verifyToken, TOKEN_TTL_MS } from './auth.ts'
 import { handleRequest } from './handler.ts'
 
@@ -130,40 +130,83 @@ describe('bills', () => {
     const a = ana.data as Participant
     const b = ben.data as Participant
 
-    // claims
-    const c1 = await call('POST', `/api/bills/${billId}/claims`, { itemId: beer.id, unit: 2, participantId: a.id })
+    // claims: each person saves their whole selection in one call
+    const claimsPath = (pid: string) => `/api/bills/${billId}/participants/${pid}/claims`
+    const row = (c: Claim) => [c.itemId, c.participantId, c.numerator, c.denominator]
+    const c1 = await call('PUT', claimsPath(a.id), {
+      claims: [
+        { itemId: beer.id, numerator: 2, denominator: 1 },
+        { itemId: pizza.id, numerator: 2, denominator: 4 },
+      ],
+    })
     expect(c1.status).toBe(200)
-    expect(c1.data.claims).toHaveLength(1)
-    const c1again = await call('POST', `/api/bills/${billId}/claims`, { itemId: beer.id, unit: 2, participantId: a.id })
-    expect(c1again.data.claims).toEqual(c1.data.claims)
-    await call('POST', `/api/bills/${billId}/claims`, { itemId: beer.id, unit: 0, participantId: b.id })
-    await call('POST', `/api/bills/${billId}/claims`, { itemId: pizza.id, unit: 0, participantId: a.id })
-    const c4 = await call('POST', `/api/bills/${billId}/claims`, { itemId: pizza.id, unit: 0, participantId: b.id })
-    expect(c4.data.claims).toHaveLength(4)
+    // stored in lowest terms, ordered by item position
+    expect(c1.data.claims).toEqual([
+      { id: expect.any(String), itemId: pizza.id, participantId: a.id, numerator: 1, denominator: 2 },
+      { id: expect.any(String), itemId: beer.id, participantId: a.id, numerator: 2, denominator: 1 },
+    ])
+    // Ben on the same lines with other fractions. Line sums are not validated:
+    // beer 2 + 2 = 4 > 3 is accepted (over-claimed on purpose).
+    const c2 = await call('PUT', claimsPath(b.id), {
+      claims: [
+        { itemId: beer.id, numerator: 2, denominator: 1 },
+        { itemId: pizza.id, numerator: 4, denominator: 3 },
+      ],
+    })
+    expect(c2.status).toBe(200)
+    expect(c2.data.claims.map(row)).toEqual([
+      [pizza.id, a.id, 1, 2],
+      [pizza.id, b.id, 4, 3],
+      [beer.id, a.id, 2, 1],
+      [beer.id, b.id, 2, 1],
+    ])
+    // replacing Ana's selection leaves Ben's untouched
+    const c3 = await call('PUT', claimsPath(a.id), { claims: [{ itemId: beer.id, numerator: 3, denominator: 3 }] })
+    expect(c3.status).toBe(200)
+    expect(c3.data.claims.map(row)).toEqual([
+      [pizza.id, b.id, 4, 3],
+      [beer.id, a.id, 1, 1],
+      [beer.id, b.id, 2, 1],
+    ])
+    // an empty list clears them (and again: idempotent)
+    const cleared = await call('PUT', claimsPath(a.id), { claims: [] })
+    expect(cleared.status).toBe(200)
+    expect(cleared.data.claims.map(row)).toEqual([
+      [pizza.id, b.id, 4, 3],
+      [beer.id, b.id, 2, 1],
+    ])
+    expect((await call('PUT', claimsPath(a.id), { claims: [] })).data).toEqual(cleared.data)
+    // Ana: one whole beer and half a pizza
+    await call('PUT', claimsPath(a.id), {
+      claims: [
+        { itemId: beer.id, numerator: 1, denominator: 1 },
+        { itemId: pizza.id, numerator: 1, denominator: 2 },
+      ],
+    })
 
-    // unclaim (and again: idempotent)
-    const u1 = await call('DELETE', `/api/bills/${billId}/claims`, { itemId: pizza.id, unit: 0, participantId: b.id })
-    expect(u1.status).toBe(200)
-    expect(u1.data.claims).toHaveLength(3)
-    const u2 = await call('DELETE', `/api/bills/${billId}/claims`, { itemId: pizza.id, unit: 0, participantId: b.id })
-    expect(u2.data.claims).toHaveLength(3)
-
-    // replace items: beer down to 2 units (drops the claim on unit 2),
-    // pizza removed (drops its claim), a new item added first.
+    // replace items: beer down to 1 unit (drops Ben's 2/1 that no longer fits,
+    // keeps Ana's 1/1), pizza removed (drops its claims), a new item added first.
     const replaced = await call('PUT', `/api/bills/${billId}/items`, {
       items: [
         { name: 'Water', quantity: 1, unitPriceCents: 200 },
-        { id: beer.id, name: 'Beer 33cl', quantity: 2, unitPriceCents: 400 },
+        { id: beer.id, name: 'Beer 33cl', quantity: 1, unitPriceCents: 400 },
       ],
     })
     expect(replaced.status).toBe(200)
     const s1 = replaced.data as BillState
     expect(s1.items.map((i) => [i.name, i.position, i.quantity])).toEqual([
       ['Water', 0, 1],
-      ['Beer 33cl', 1, 2],
+      ['Beer 33cl', 1, 1],
     ])
     expect(s1.items[1].id).toBe(beer.id)
-    expect(s1.claims).toEqual([expect.objectContaining({ itemId: beer.id, unit: 0, participantId: b.id })])
+    expect(s1.claims.map(row)).toEqual([[beer.id, a.id, 1, 1]])
+
+    // Ben takes a third of the beer (deleting Ben below removes it)
+    const ben3 = await call('PUT', claimsPath(b.id), { claims: [{ itemId: beer.id, numerator: 1, denominator: 3 }] })
+    expect(ben3.data.claims.map(row)).toEqual([
+      [beer.id, a.id, 1, 1],
+      [beer.id, b.id, 1, 3],
+    ])
 
     // unknown item id in the list
     const badReplace = await call('PUT', `/api/bills/${billId}/items`, {
@@ -175,7 +218,7 @@ describe('bills', () => {
     const del = await call('DELETE', `/api/bills/${billId}/participants/${b.id}`)
     expect(del.status).toBe(200)
     expect(del.data.participants.map((p: Participant) => p.name)).toEqual(['Ana'])
-    expect(del.data.claims).toEqual([])
+    expect(del.data.claims.map(row)).toEqual([[beer.id, a.id, 1, 1]])
     const delAgain = await call('DELETE', `/api/bills/${billId}/participants/${b.id}`)
     expect(delAgain.status).toBe(200)
 
@@ -184,21 +227,91 @@ describe('bills', () => {
     expect(final.data).toEqual(del.data)
   })
 
-  it('validates claims against the bill', async () => {
+  it('validates saved claims against the bill', async () => {
     const token = await login()
-    const { data: s } = await call('POST', '/api/bills', { title: 'T', items: [{ name: 'A', quantity: 2, unitPriceCents: 100 }] }, { token })
+    const { data: s } = await call(
+      'POST',
+      '/api/bills',
+      {
+        title: 'T',
+        items: [
+          { name: 'A', quantity: 2, unitPriceCents: 100 },
+          { name: 'B', quantity: 1, unitPriceCents: 100 },
+        ],
+      },
+      { token },
+    )
     const id = s.bill.id
+    const [itemA, itemB] = s.items
     const { data: p } = await call('POST', `/api/bills/${id}/participants`, { name: 'P' })
-    const item = s.items[0]
-    const outOfRange = await call('POST', `/api/bills/${id}/claims`, { itemId: item.id, unit: 2, participantId: p.id })
-    expect(outOfRange.status).toBe(400)
-    expect(outOfRange.data.code).toBe('invalid')
-    const foreignItem = await call('POST', `/api/bills/${id}/claims`, { itemId: crypto.randomUUID(), unit: 0, participantId: p.id })
-    expect(foreignItem.status).toBe(400)
-    const foreignPerson = await call('POST', `/api/bills/${id}/claims`, { itemId: item.id, unit: 0, participantId: crypto.randomUUID() })
-    expect(foreignPerson.status).toBe(400)
-    const negative = await call('POST', `/api/bills/${id}/claims`, { itemId: item.id, unit: -1, participantId: p.id })
-    expect(negative.status).toBe(400)
+    const path = `/api/bills/${id}/participants/${p.id}/claims`
+    const portion = (numerator: unknown, denominator: unknown, itemId: unknown = itemA.id) => ({
+      claims: [{ itemId, numerator, denominator }],
+    })
+    const half = (itemId: string) => ({ itemId, numerator: 1, denominator: 2 })
+
+    const bad: [string, unknown, RegExp][] = [
+      ['body not an object', [], /debe ser un objeto JSON/],
+      ['claims missing', {}, /^claims: debe ser una lista$/],
+      ['claims not a list', { claims: 'x' }, /^claims: debe ser una lista$/],
+      ['entry not an object', { claims: [1] }, /^claims\[0\]: debe ser un objeto JSON$/],
+      ['itemId not a uuid', portion(1, 1, 'abc'), /^claims\[0\]\.itemId: debe ser un UUID$/],
+      ['foreign item', portion(1, 1, crypto.randomUUID()), /^claims\[0\]: el artículo no pertenece a esta cuenta$/],
+      ['repeated item', { claims: [half(itemA.id), half(itemA.id)] }, /^claims\[1\]: el artículo aparece dos veces$/],
+      ['numerator 0', portion(0, 1), /^claims\[0\]\.numerator: debe estar entre 1 y \d+$/],
+      ['negative numerator', portion(-1, 2), /numerator: debe estar entre 1 y/],
+      ['fractional numerator', portion(1.5, 2), /^claims\[0\]\.numerator: debe ser un número entero$/],
+      ['string numerator', portion('1', 2), /numerator: debe ser un número entero/],
+      ['denominator 0', portion(1, 0), /^claims\[0\]\.denominator: debe estar entre 1 y 30$/],
+      ['denominator 31', portion(1, 31), /denominator: debe estar entre 1 y 30/],
+      ['denominator missing', portion(1, undefined), /denominator: debe ser un número entero/],
+      ['more than the quantity', portion(3, 1), /^claims\[0\]: 3 es más de lo que hay de «A» \(2\)$/],
+      ['just over the quantity', portion(7, 3), /^claims\[0\]: 7\/3 es más de lo que hay de «A» \(2\)$/],
+      [
+        'over on the second line',
+        { claims: [half(itemA.id), { itemId: itemB.id, numerator: 3, denominator: 2 }] },
+        /^claims\[1\]: 3\/2 es más de lo que hay de «B» \(1\)$/,
+      ],
+    ]
+    for (const [label, body, message] of bad) {
+      const res = await call('PUT', path, body)
+      expect(res.status, label).toBe(400)
+      expect(res.data.code, label).toBe('invalid')
+      expect(res.data.error, label).toMatch(message)
+    }
+    // none of the failed calls saved anything
+    expect((await call('GET', `/api/bills/${id}`)).data.claims).toEqual([])
+
+    // exactly the quantity is fine, also as an unreduced fraction (60/30 = 2)
+    const full = await call('PUT', path, portion(60, 30))
+    expect(full.status).toBe(200)
+    expect(full.data.claims).toEqual([expect.objectContaining({ itemId: itemA.id, numerator: 2, denominator: 1 })])
+    // uppercase ids are accepted
+    const upper = await call('PUT', `/api/bills/${id}/participants/${p.id.toUpperCase()}/claims`, portion(1, 1, itemB.id.toUpperCase()))
+    expect(upper.status).toBe(200)
+    expect(upper.data.claims).toEqual([expect.objectContaining({ itemId: itemB.id, participantId: p.id })])
+
+    // wrong participant: unknown, from another bill, or not a uuid
+    const { data: other } = await call('POST', '/api/bills', { title: 'Other', items: [] }, { token })
+    const { data: stranger } = await call('POST', `/api/bills/${other.bill.id}/participants`, { name: 'S' })
+    for (const pid of [crypto.randomUUID(), stranger.id, 'nobody']) {
+      const res = await call('PUT', `/api/bills/${id}/participants/${pid}/claims`, portion(1, 1))
+      expect(res.status, pid).toBe(400)
+      expect(res.data).toEqual({ error: 'La persona no pertenece a esta cuenta', code: 'invalid' })
+    }
+
+    // unknown bill
+    const missing = await call('PUT', `/api/bills/${crypto.randomUUID()}/participants/${p.id}/claims`, { claims: [] })
+    expect(missing.status).toBe(404)
+    expect(missing.data.code).toBe('not_found')
+
+    // the old per-tap endpoints are gone; other methods on the new route are not allowed
+    const old = { itemId: itemA.id, unit: 0, participantId: p.id }
+    expect((await call('POST', `/api/bills/${id}/claims`, old)).status).toBe(404)
+    expect((await call('DELETE', `/api/bills/${id}/claims`, old)).status).toBe(404)
+    const wrongMethod = await call('POST', path, portion(1, 1))
+    expect(wrongMethod.status).toBe(405)
+    expect(wrongMethod.data.code).toBe('method_not_allowed')
   })
 
   it('rejects invalid input with code "invalid"', async () => {
@@ -263,6 +376,43 @@ describe('bills', () => {
     expect((await call('POST', `/api/bills/${crypto.randomUUID()}/participants`, { name: 'x' })).status).toBe(404)
     expect((await call('GET', '/api/nope')).status).toBe(404)
     expect((await call('DELETE', '/api/bills')).status).toBe(405)
+  })
+})
+
+describe('old dev data files', () => {
+  it('drops claims in the old unit shape instead of crashing', async () => {
+    const billId = crypto.randomUUID()
+    const itemId = crypto.randomUUID()
+    const personId = crypto.randomUUID()
+    const goodClaimId = crypto.randomUUID()
+    const file = join(dir, 'old-db.json')
+    await writeFile(
+      file,
+      JSON.stringify({
+        bills: [{ id: billId, title: 'Old', currency: 'EUR', extraCents: 0, createdAt: new Date().toISOString() }],
+        items: [{ id: itemId, billId, name: 'Pizza', quantity: 2, unitPriceCents: 1000, position: 0 }],
+        participants: [{ id: personId, billId, name: 'Ana' }],
+        claims: [
+          { id: crypto.randomUUID(), itemId, unit: 0, participantId: personId },
+          { id: crypto.randomUUID(), itemId, unit: 1, participantId: personId },
+          { id: goodClaimId, itemId, participantId: personId, numerator: 1, denominator: 2 },
+        ],
+      }),
+      'utf8',
+    )
+    const oldEnv = { ...env, BILL_SPLITTER_DATA_FILE: file }
+    const got = await call('GET', `/api/bills/${billId}`, undefined, { env: oldEnv })
+    expect(got.status).toBe(200)
+    expect(got.data.claims).toEqual([{ id: goodClaimId, itemId, participantId: personId, numerator: 1, denominator: 2 }])
+    // and it can be written to again
+    const saved = await call(
+      'PUT',
+      `/api/bills/${billId}/participants/${personId}/claims`,
+      { claims: [{ itemId, numerator: 2, denominator: 1 }] },
+      { env: oldEnv },
+    )
+    expect(saved.status).toBe(200)
+    expect(saved.data.claims).toEqual([expect.objectContaining({ itemId, numerator: 2, denominator: 1 })])
   })
 })
 
