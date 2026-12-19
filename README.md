@@ -4,8 +4,6 @@
 
 # La Dolorosa
 
-**La cuenta, a escote.**
-
 A free, mobile-first web app to split a restaurant bill between friends.
 Snap the bill, share a link, and everyone marks what they had.
 
@@ -15,6 +13,7 @@ Snap the bill, share a link, and everyone marks what they had.
 ![Netlify](https://img.shields.io/badge/Netlify_Functions-014847?logo=netlify&logoColor=32e6e2)
 ![Supabase](https://img.shields.io/badge/Supabase-1c1c1c?logo=supabase&logoColor=3ecf8e)
 ![Tests](https://img.shields.io/badge/tests-86_passing-3e7a4f)
+![License](https://img.shields.io/badge/license-MIT-2d47b8)
 
 <br />
 
@@ -206,6 +205,10 @@ That is deliberate: friends only need the link.
 | [docs/status.md](docs/status.md) | What is verified, what is not, and the next steps |
 | [CLAUDE.md](CLAUDE.md) | Commands, layout and rules for working on the code with Claude |
 | [public/llms.txt](public/llms.txt) | Instructions for an AI agent that creates bills through the import endpoint |
+
+## License
+
+[MIT](LICENSE)
 
 ## Status
 

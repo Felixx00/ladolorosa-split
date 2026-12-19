@@ -5,7 +5,7 @@ Last updated: 2026-12-19.
 ## Where it stands
 
 The app is complete and works locally. It is **not online yet**: there is no
-Supabase project and no Netlify site. The code is on GitHub in the private
+Supabase project and no Netlify site. The code is on GitHub in the
 repository `ladolorosa-split`.
 
 | Area | State |
