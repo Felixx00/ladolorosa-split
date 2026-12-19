@@ -1,6 +1,6 @@
-# Bill Splitter: create a bill from a receipt photo
+# La Dolorosa: create a bill from a receipt photo
 
-Bill Splitter is a small web app where friends split a restaurant bill. Each
+La Dolorosa is a small web app where friends split a restaurant bill. Each
 person opens the bill's link, adds their name and taps what they had.
 
 Your job as an AI agent: read the photo of a bill, send its lines to this

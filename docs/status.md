@@ -5,7 +5,8 @@ Last updated: 2026-12-19.
 ## Where it stands
 
 The app is complete and works locally. It is **not online yet**: there is no
-Supabase project, no Netlify site and no git remote.
+Supabase project and no Netlify site. The code is on GitHub in the private
+repository `ladolorosa-split`.
 
 | Area | State |
 |---|---|
@@ -22,7 +23,7 @@ Supabase project, no Netlify site and no git remote.
 1. **Supabase.** Create the project, run `supabase/schema.sql`, put the URL and
    the secret key in `.env`, then run the whole flow locally against it. This
    is the most likely place for a first-contact bug.
-2. **Netlify.** Create the GitHub repository, import it, set the environment
+2. **Netlify.** Import the GitHub repository, set the environment
    variables, deploy, and test on a phone. See the checklist in the README.
 3. **Instinct.** Set `IMPORT_API_KEY` in Netlify, give Instinct the
    `/llms.txt` address, save the key in its vault for the site's domain, and

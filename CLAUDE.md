@@ -1,4 +1,4 @@
-# Bill Splitter
+# La Dolorosa
 
 Free, mobile-first web app for friends to split a restaurant bill. One person
 creates the bill (photo scan, by hand, or through an AI agent), shares the
@@ -49,8 +49,8 @@ changes also walk the flow in the browser at 375x812.
 - **The Supabase service role key is server-only.** Nothing under `src/` may
   import Supabase or read secrets. The frontend only talks to `/api/*`.
 - **UI text is Spanish (Spain, informal "tú")**, including server error
-  messages shown to users. Money as `12,50 €`. The product name stays
-  "Bill Splitter". `/api/import` messages are English (read by agents).
+  messages shown to users. Money as `12,50 €`. The product name is
+  "La Dolorosa". `/api/import` messages are English (read by agents).
 - **Same handler in dev and prod.** `vite.config.ts` mounts
   `handleRequest` on `/api/*`; do not add dev-only API behaviour.
 

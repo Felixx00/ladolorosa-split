@@ -1,4 +1,4 @@
--- Bill Splitter database schema.
+-- La Dolorosa database schema.
 -- Paste this whole file into the Supabase SQL editor and click "Run".
 -- It is safe to run again: everything uses IF NOT EXISTS / OR REPLACE.
 --

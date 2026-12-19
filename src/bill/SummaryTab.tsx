@@ -27,7 +27,10 @@ export function SummaryTab({ split, me, extraCents, fmt, nameOf, refreshing, upd
   const under = split.items.filter((i) => i.state === 'under')
   const over = split.items.filter((i) => i.state === 'over')
   const covered = split.items.length > 0 && under.length === 0 && over.length === 0
-  const underCents = under.reduce((s, i) => s + i.remainingCents, 0)
+  const underItemsCents = under.reduce((s, i) => s + i.remainingCents, 0)
+  // With no over-assigned line, what is left includes those lines' share of the extras,
+  // so it matches the header's "por asignar".
+  const underCents = over.length === 0 ? split.remainingCents : underItemsCents
   const overCents = over.reduce((s, i) => s - i.remainingCents, 0)
 
   return (
@@ -140,7 +143,7 @@ export function SummaryTab({ split, me, extraCents, fmt, nameOf, refreshing, upd
         </div>
       </section>
 
-      {under.length > 0 && <Unclaimed lines={under} remainingCents={underCents} fmt={fmt} />}
+      {under.length > 0 && <Unclaimed lines={under} extrasCents={underCents - underItemsCents} remainingCents={underCents} fmt={fmt} />}
     </div>
   )
 }
@@ -231,7 +234,7 @@ function OverAssigned({ lines, me, nameOf, fmt }: { lines: ItemStatus[]; me: str
   )
 }
 
-function Unclaimed({ lines, remainingCents, fmt }: { lines: ItemStatus[]; remainingCents: number; fmt: (c: number) => string }) {
+function Unclaimed({ lines, extrasCents, remainingCents, fmt }: { lines: ItemStatus[]; extrasCents: number; remainingCents: number; fmt: (c: number) => string }) {
   return (
     <section aria-labelledby="unclaimed" className="rounded-card border-2 border-dashed border-due-line bg-paper p-4">
       <h2 id="unclaimed" className="flex items-center gap-2 font-semibold text-due-ink">
@@ -247,6 +250,12 @@ function Unclaimed({ lines, remainingCents, fmt }: { lines: ItemStatus[]; remain
             <span className="money shrink-0">{fmt(s.remainingCents)}</span>
           </li>
         ))}
+        {extrasCents !== 0 && (
+          <li className="flex items-baseline justify-between gap-3 py-0.5">
+            <span className="min-w-0 text-ink-soft">Su parte de extras</span>
+            <span className="money shrink-0">{fmt(extrasCents)}</span>
+          </li>
+        )}
       </ul>
       <div className="money mt-2 flex items-baseline justify-between border-t border-dashed border-due-line pt-2 font-semibold text-due-ink">
         <span>Falta por cubrir</span>

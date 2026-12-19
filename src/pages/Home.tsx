@@ -37,7 +37,7 @@ export function Home() {
     <main className="mx-auto flex min-h-full max-w-md flex-col gap-8 px-5 pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.5rem))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
       <header className="flex flex-col items-center text-center">
         <TableMark className="h-28 w-28" />
-        <h1 className="mt-4 font-display text-[2.5rem] leading-none font-semibold tracking-tight">Bill Splitter</h1>
+        <h1 className="mt-4 font-display text-[2.5rem] leading-none font-semibold tracking-tight">La Dolorosa</h1>
         <p className="mt-3 max-w-[18rem] text-ink-soft">Se acabó la cena. Haz una foto a la cuenta, comparte el enlace y que cada uno marque lo suyo.</p>
         <ol className="mt-5 flex items-center gap-2 text-xs font-semibold text-ink-soft" aria-label="Cómo funciona">
           {['Escanea', 'Comparte', 'Elige'].map((step, i) => (
